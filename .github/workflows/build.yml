@@ -118,6 +118,7 @@ jobs:
             libkirigami-dev \
             libqt6sql6-sqlite \
             ninja-build g++ \
+            python3 \
             qt6-base-dev \
             qt6-declarative-dev \
             qt6-declarative-dev-tools \
@@ -135,7 +136,16 @@ jobs:
         run: cmake --build build
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: |
+          # The tests that should leave results, so the summary shows a crashed one.
+          ctest --test-dir build --show-only=json-v1 > build/test-results/tests.json
+          ctest --test-dir build --output-on-failure
+
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test-summary.py "Tests: Ubuntu 26.10 (${{ matrix.arch }})" build/test-results \
+            >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install (smoke test)
         run: DESTDIR="$PWD/stage" cmake --install build
@@ -187,7 +197,14 @@ jobs:
               git config --global --add safe.directory /src
               cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUSE_SYSTEM_BIGSCREEN_UI=OFF
               cmake --build build
+              ctest --test-dir build -L integration --show-only=json-v1 > build/test-results/tests.json
               ctest --test-dir build --output-on-failure -L integration'
+
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test-summary.py "Integration tests (TVHeadend)" build/test-results \
+            >> "$GITHUB_STEP_SUMMARY"
 
       - name: TVHeadend log
         if: failure()
