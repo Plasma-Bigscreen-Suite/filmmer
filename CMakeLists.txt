@@ -150,6 +150,7 @@ qt_add_qml_module(flimmer
         src/channelmodel.h src/channelmodel.cpp
         src/sources/sourceconfig.h src/sources/sourceconfig.cpp
         src/sources/source.h src/sources/source.cpp
+        src/sources/tvheadendsource.h src/sources/tvheadendsource.cpp
         src/tvhbackend.h src/tvhbackend.cpp
         src/screensaverinhibitor.h src/screensaverinhibitor.cpp
         src/logoimageprovider.h src/logoimageprovider.cpp
