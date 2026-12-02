@@ -199,9 +199,10 @@ jobs:
         run: DESTDIR="$PWD/stage" cmake --install build
 
   integration:
-    # The sources against a real TVHeadend that asks for a login. The job runs on
-    # the runner itself, as a job container can't start the server's container.
-    name: Integration (TVHeadend)
+    # The sources against a real TVHeadend that asks for a login, and how much of
+    # src/ the tests cover. The job runs on the runner itself, as a job container
+    # can't start the server's container.
+    name: Integration (TVHeadend) and coverage
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -236,6 +237,7 @@ jobs:
                 libkf6i18n-dev \
                 libkirigami-dev \
                 libqt6sql6-sqlite \
+                gcovr \
                 ninja-build g++ \
                 qt6-base-dev \
                 qt6-declarative-dev \
@@ -243,16 +245,39 @@ jobs:
                 qt6-multimedia-dev \
                 qtkeychain-qt6-dev
               git config --global --add safe.directory /src
-              cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUSE_SYSTEM_BIGSCREEN_UI=OFF
+              cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUSE_SYSTEM_BIGSCREEN_UI=OFF \
+                -DFLIMMER_COVERAGE=ON
               cmake --build build
-              ctest --test-dir build -L integration --show-only=json-v1 > build/test-results/tests.json
-              ctest --test-dir build --output-on-failure -L integration'
+              ctest --test-dir build --show-only=json-v1 > build/test-results/tests.json
+              # Coverage after the component tests, then with the integration tests as well.
+              coverage() {
+                gcovr --root . --object-directory build --filter src/ "$@"
+              }
+              ctest --test-dir build --output-on-failure -LE integration
+              coverage --json-summary build/coverage-component.json
+              ctest --test-dir build --output-on-failure -L integration
+              mkdir -p build/coverage
+              coverage --json-summary build/coverage-all.json --html-details build/coverage/index.html'
 
       - name: Test summary
         if: ${{ !cancelled() }}
         run: |
-          python3 tests/test-summary.py "Integration tests (TVHeadend)" build/test-results \
+          python3 tests/test-summary.py "Tests with TVHeadend" build/test-results \
             >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Coverage summary
+        run: |
+          python3 tests/coverage-summary.py "Code coverage of src/" \
+            "Component tests" build/coverage-component.json \
+            "Component + integration tests" build/coverage-all.json \
+            >> "$GITHUB_STEP_SUMMARY"
+          echo "The coverage-report artifact shows the covered lines of each file." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: build/coverage
 
       - name: TVHeadend log
         if: failure()

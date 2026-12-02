@@ -98,6 +98,9 @@ short functions, little nesting, readable at a glance.
   FLIMMER_TEST_TVHEADEND=http://flimmer:flimmer-test@127.0.0.1:9981 \
       ctest --test-dir build -L integration --output-on-failure
   ```
+- CI reports the line coverage of `src/` on the run's summary page. Locally,
+  configure with `-DFLIMMER_COVERAGE=ON`, run the tests and then
+  `gcovr --root . --object-directory build --filter src/`.
 
 ## Commits
 
