@@ -13,10 +13,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QQmlEngine>
-#include <QThread>
 
 #include <algorithm>
-#include <memory>
 
 namespace
 {
@@ -353,29 +351,28 @@ void TvhBackend::fetchGuide(int generation, const QUrl &url, const Xmltv::Channe
         const qint64 now = QDateTime::currentSecsSinceEpoch();
         const qint64 end =
             now + (static_cast<qint64>(AppSettings::instance()->guideDays()) * 24 * 3600);
-        const auto events = std::make_shared<QVector<EpgEvent>>();
-        const auto error = std::make_shared<QString>();
 
         // Guides of large playlists are tens of megabytes; keep the UI responsive.
-        QThread *worker = QThread::create([data = result.body, map, now, end, events, error] {
-            *events = Xmltv::parse(data, map, now, end, error.get());
-        });
-        connect(worker, &QThread::finished, this, [this, worker, generation, events, error] {
-            worker->deleteLater();
-            if (generation != m_generation) {
-                return;
-            }
+        Xmltv::parseInThread(
+            this,
+            result.body,
+            map,
+            now,
+            end,
+            [this, generation](const QVector<EpgEvent> &events, const QString &error) {
+                if (generation != m_generation) {
+                    return;
+                }
 
-            if (!error->isEmpty()) {
-                setBusy(false);
-                Q_EMIT notification(tr("Loading the TV guide failed: %1").arg(*error));
-                return;
-            }
+                if (!error.isEmpty()) {
+                    setBusy(false);
+                    Q_EMIT notification(tr("Loading the TV guide failed: %1").arg(error));
+                    return;
+                }
 
-            m_incoming = std::move(*events);
-            finishEpg(generation);
-        });
-        worker->start();
+                m_incoming = events;
+                finishEpg(generation);
+            });
     });
 }
 
