@@ -28,6 +28,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: fsfe/reuse-action@v6
+        id: reuse
+
+      - name: Lint summary
+        if: ${{ !cancelled() }}
+        env:
+          REUSE: ${{ steps.reuse.outcome }}
+        run: |
+          # The action's output only goes to the log; list the problems again for the summary.
+          if [ "$REUSE" = failure ]; then
+            pipx run reuse lint --lines > reuse.log 2>&1 || true
+          fi
+          .github/scripts/lint-summary.sh "Licensing" REUSE "$REUSE" reuse.log >> "$GITHUB_STEP_SUMMARY"
 
   lint:
     name: Linting
@@ -65,29 +77,65 @@ jobs:
             qtkeychain-qt6-dev
 
       - uses: actions/checkout@v7
+        id: checkout
         with:
           submodules: true
 
+      # Every check runs even when one before it failed, and its output also goes
+      # to a log for the summary.
       - name: gersemi check
+        id: gersemi
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
         run: |
           find . -path './bigscreen-ui' -prune -o -type f -name 'CMakeLists.txt' -print0 \
-            | xargs -0 pipx run gersemi --check --no-warn-about-unknown-commands
+            | xargs -0 pipx run gersemi --check --no-warn-about-unknown-commands 2>&1 \
+            | tee gersemi.log
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUSE_SYSTEM_BIGSCREEN_UI=OFF
+        id: configure
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUSE_SYSTEM_BIGSCREEN_UI=OFF 2>&1 \
+            | tee configure.log
 
       - name: Build
-        run: cmake --build build
+        id: build
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        shell: bash
+        run: cmake --build build 2>&1 | tee build.log
 
       - name: clang-format check
+        id: clang-format
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
         run: |
           find src -type f \( -name '*.cpp' -o -name '*.h' \) -print0 \
-            | xargs -0 clang-format --dry-run --Werror
+            | xargs -0 clang-format --dry-run --Werror 2>&1 \
+            | tee clang-format.log
 
+      # Needs the build for the generated headers.
       - name: clang-tidy
+        id: clang-tidy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
         run: |
           find src -type f \( -name '*.cpp' \) -print0 \
-            | xargs -0 -n1 clang-tidy --warnings-as-errors="*" --quiet -p build
+            | xargs -0 -n1 clang-tidy --warnings-as-errors="*" --quiet -p build 2>&1 \
+            | tee clang-tidy.log
+
+      - name: Lint summary
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        run: |
+          .github/scripts/lint-summary.sh "Linting" \
+            gersemi "${{ steps.gersemi.outcome }}" gersemi.log \
+            Configure "${{ steps.configure.outcome }}" configure.log \
+            Build "${{ steps.build.outcome }}" build.log \
+            clang-format "${{ steps.clang-format.outcome }}" clang-format.log \
+            clang-tidy "${{ steps.clang-tidy.outcome }}" clang-tidy.log \
+            >> "$GITHUB_STEP_SUMMARY"
 
   ubuntu:
     # 26.10 is the first release with Qt 6.11, which Bigscreen UI needs.
