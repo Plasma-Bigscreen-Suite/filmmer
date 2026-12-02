@@ -131,3 +131,23 @@ flimmer_add_test(
         ${PROJECT_SOURCE_DIR}/src/streambuffer.cpp
     LIBRARIES Qt6::Core Qt6::Network
 )
+
+flimmer_add_test(
+    test_m3usource
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/sources/m3usource.h
+        ${PROJECT_SOURCE_DIR}/src/sources/m3usource.cpp
+        ${PROJECT_SOURCE_DIR}/src/sources/source.h
+        ${PROJECT_SOURCE_DIR}/src/sources/source.cpp
+        ${PROJECT_SOURCE_DIR}/src/sources/sourceconfig.cpp
+        ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
+        ${PROJECT_SOURCE_DIR}/src/tvhapi.h
+        ${PROJECT_SOURCE_DIR}/src/tvhapi.cpp
+        ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
+        ${PROJECT_SOURCE_DIR}/src/epgstore.cpp
+        ${PROJECT_SOURCE_DIR}/src/m3u.cpp
+        ${PROJECT_SOURCE_DIR}/src/xmltv.cpp
+        ${PROJECT_SOURCE_DIR}/src/streamproxy.cpp
+        ${PROJECT_SOURCE_DIR}/src/streambuffer.cpp
+    LIBRARIES Qt6::Core Qt6::Network
+)
