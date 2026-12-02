@@ -79,3 +79,15 @@ flimmer_add_test(
         ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
     LIBRARIES Qt6::Core Qt6::Network
 )
+
+flimmer_add_test(
+    test_streamrecorder
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/streamrecorder.h
+        ${PROJECT_SOURCE_DIR}/src/streamrecorder.cpp
+        ${PROJECT_SOURCE_DIR}/src/streamproxy.cpp
+        ${PROJECT_SOURCE_DIR}/src/streambuffer.cpp
+        ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
+        ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
+    LIBRARIES Qt6::Core Qt6::Network Qt6::Qml
+)
