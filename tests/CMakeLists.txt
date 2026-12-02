@@ -137,3 +137,5 @@ foreach(test test_source test_tvheadendsource test_m3usource)
         LIBRARIES Qt6::Core Qt6::Network
     )
 endforeach()
+
+add_subdirectory(integration)

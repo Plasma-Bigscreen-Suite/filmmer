@@ -86,6 +86,18 @@ short functions, little nesting, readable at a glance.
   without them. Inject clocks and timings instead of sleeping in tests.
 - Before changing user-visible strings or behaviour, search `tests/` for
   anything that depends on them.
+- Component tests talk to `FakeServer` (`tests/fakeserver.h`), a scripted
+  HTTP server on the loopback address. Tests in `tests/integration/` talk to
+  a real TVHeadend with a login, built from `tests/integration/tvheadend/`;
+  they are skipped unless `FLIMMER_TEST_TVHEADEND` holds its address:
+
+  ```sh
+  docker build -t flimmer-tvheadend tests/integration/tvheadend
+  docker run -d --name tvheadend -p 9981:9981 flimmer-tvheadend
+  # wait until "docker logs tvheadend" shows "ready"
+  FLIMMER_TEST_TVHEADEND=http://flimmer:flimmer-test@127.0.0.1:9981 \
+      ctest --test-dir build -L integration --output-on-failure
+  ```
 
 ## Commits
 
