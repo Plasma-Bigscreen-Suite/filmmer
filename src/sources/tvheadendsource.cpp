@@ -243,7 +243,8 @@ void TvheadendSource::record(const EpgEvent &event)
     const qint64 id = event.id;
     QUrlQuery form;
     form.addQueryItem(QStringLiteral("event_id"), QString::number(id));
-    form.addQueryItem(QStringLiteral("config_uuid"), QString());
+    // Empty, not null: TVHeadend rejects the request when the name comes without "=".
+    form.addQueryItem(QStringLiteral("config_uuid"), QStringLiteral(""));
     m_api->post(QStringLiteral("api/dvr/entry/create_by_event"),
                 form,
                 [this, id, title](const ApiResult &result) {

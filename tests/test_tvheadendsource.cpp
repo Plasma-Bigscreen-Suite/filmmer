@@ -376,8 +376,9 @@ private Q_SLOTS:
 
         const QByteArray request = server.requests().constLast();
         QCOMPARE(FakeServer::path(request), QStringLiteral("/api/dvr/entry/create_by_event"));
-        QCOMPARE(Server::form(request).queryItemValue(QStringLiteral("event_id")),
-                 QStringLiteral("42"));
+        // TVHeadend rejects "config_uuid" without a value with 400 Bad Request; empty
+        // means its default recording profile.
+        QCOMPARE(FakeServer::body(request), QByteArray("event_id=42&config_uuid="));
     }
 
     static void reportsFailedRecording()
