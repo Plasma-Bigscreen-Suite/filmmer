@@ -4,7 +4,12 @@
 
 #include "sources/source.h"
 
+#include "sources/m3usource.h"
+#include "sources/tvheadendsource.h"
+
 #include <QTest>
+
+#include <memory>
 
 class SourceTest : public QObject
 {
@@ -45,6 +50,26 @@ private Q_SLOTS:
         const Source::StreamTarget target{.url = QUrl(url), .username = username, .password = {}};
         QCOMPARE(target.needsRelay(), relay);
         QCOMPARE(target.playsDirectly(), direct);
+    }
+
+    static void createsSourceOfType()
+    {
+        ServerConfig server;
+        server.host = QStringLiteral("tv.local");
+        SourceConfig config = SourceConfig::fromServer(server);
+
+        std::unique_ptr<Source> source(Source::create(config));
+        QVERIFY(qobject_cast<TvheadendSource *>(source.get()));
+        QCOMPARE(source->config(), config);
+        QVERIFY(source->capabilities().record);
+
+        config.type = SourceConfig::M3u;
+        source.reset(Source::create(config));
+        QVERIFY(qobject_cast<M3uSource *>(source.get()));
+        QVERIFY(!source->capabilities().record);
+
+        config.type = QStringLiteral("satellite");
+        QVERIFY(!Source::create(config));
     }
 };
 

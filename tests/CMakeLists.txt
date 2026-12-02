@@ -100,54 +100,30 @@ flimmer_add_test(
     LIBRARIES Qt6::Core
 )
 
-flimmer_add_test(
-    test_source
-    SOURCES
-        ${PROJECT_SOURCE_DIR}/src/sources/source.h
-        ${PROJECT_SOURCE_DIR}/src/sources/source.cpp
-        ${PROJECT_SOURCE_DIR}/src/sources/sourceconfig.cpp
-        ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
-        ${PROJECT_SOURCE_DIR}/src/epgstore.cpp
-        ${PROJECT_SOURCE_DIR}/src/streamproxy.cpp
-        ${PROJECT_SOURCE_DIR}/src/streambuffer.cpp
-        ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
-    LIBRARIES Qt6::Core Qt6::Network
+# The sources and what they use; Source::create() needs all of them.
+set(flimmer_source_files
+    ${PROJECT_SOURCE_DIR}/src/sources/source.h
+    ${PROJECT_SOURCE_DIR}/src/sources/source.cpp
+    ${PROJECT_SOURCE_DIR}/src/sources/sourceconfig.cpp
+    ${PROJECT_SOURCE_DIR}/src/sources/tvheadendsource.h
+    ${PROJECT_SOURCE_DIR}/src/sources/tvheadendsource.cpp
+    ${PROJECT_SOURCE_DIR}/src/sources/m3usource.h
+    ${PROJECT_SOURCE_DIR}/src/sources/m3usource.cpp
+    ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
+    ${PROJECT_SOURCE_DIR}/src/tvhapi.h
+    ${PROJECT_SOURCE_DIR}/src/tvhapi.cpp
+    ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
+    ${PROJECT_SOURCE_DIR}/src/epgstore.cpp
+    ${PROJECT_SOURCE_DIR}/src/m3u.cpp
+    ${PROJECT_SOURCE_DIR}/src/xmltv.cpp
+    ${PROJECT_SOURCE_DIR}/src/streamproxy.cpp
+    ${PROJECT_SOURCE_DIR}/src/streambuffer.cpp
 )
 
-flimmer_add_test(
-    test_tvheadendsource
-    SOURCES
-        ${PROJECT_SOURCE_DIR}/src/sources/tvheadendsource.h
-        ${PROJECT_SOURCE_DIR}/src/sources/tvheadendsource.cpp
-        ${PROJECT_SOURCE_DIR}/src/sources/source.h
-        ${PROJECT_SOURCE_DIR}/src/sources/source.cpp
-        ${PROJECT_SOURCE_DIR}/src/sources/sourceconfig.cpp
-        ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
-        ${PROJECT_SOURCE_DIR}/src/tvhapi.h
-        ${PROJECT_SOURCE_DIR}/src/tvhapi.cpp
-        ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
-        ${PROJECT_SOURCE_DIR}/src/epgstore.cpp
-        ${PROJECT_SOURCE_DIR}/src/streamproxy.cpp
-        ${PROJECT_SOURCE_DIR}/src/streambuffer.cpp
-    LIBRARIES Qt6::Core Qt6::Network
-)
-
-flimmer_add_test(
-    test_m3usource
-    SOURCES
-        ${PROJECT_SOURCE_DIR}/src/sources/m3usource.h
-        ${PROJECT_SOURCE_DIR}/src/sources/m3usource.cpp
-        ${PROJECT_SOURCE_DIR}/src/sources/source.h
-        ${PROJECT_SOURCE_DIR}/src/sources/source.cpp
-        ${PROJECT_SOURCE_DIR}/src/sources/sourceconfig.cpp
-        ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
-        ${PROJECT_SOURCE_DIR}/src/tvhapi.h
-        ${PROJECT_SOURCE_DIR}/src/tvhapi.cpp
-        ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
-        ${PROJECT_SOURCE_DIR}/src/epgstore.cpp
-        ${PROJECT_SOURCE_DIR}/src/m3u.cpp
-        ${PROJECT_SOURCE_DIR}/src/xmltv.cpp
-        ${PROJECT_SOURCE_DIR}/src/streamproxy.cpp
-        ${PROJECT_SOURCE_DIR}/src/streambuffer.cpp
-    LIBRARIES Qt6::Core Qt6::Network
-)
+foreach(test test_source test_tvheadendsource test_m3usource)
+    flimmer_add_test(
+        ${test}
+        SOURCES ${flimmer_source_files}
+        LIBRARIES Qt6::Core Qt6::Network
+    )
+endforeach()

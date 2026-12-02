@@ -45,6 +45,9 @@ public:
         [[nodiscard]] bool playsDirectly() const;
     };
 
+    // A new source of the type in 'config'; nullptr for an unknown type.
+    static Source *create(const SourceConfig &config, QObject *parent = nullptr);
+
     explicit Source(SourceConfig config, QObject *parent = nullptr);
 
     [[nodiscard]] const SourceConfig &config() const
