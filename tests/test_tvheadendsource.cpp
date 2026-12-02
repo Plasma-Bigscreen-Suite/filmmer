@@ -7,6 +7,7 @@
 #include "fakeserver.h"
 
 #include <QDateTime>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -133,21 +134,38 @@ public:
 
     QByteArray dvrReply = R"({"uuid":["dvr-1"]})";
     int dvrStatus = 200;
+    // Paths answered with this status and no body instead of their reply.
+    QHash<QString, int> failing;
+    // The guide page at this offset fails with 500; -1 for none.
+    int failingGuideOffset = -1;
+    QByteArray serverInfoReply = json({{QStringLiteral("name"), QStringLiteral("Tvheadend")},
+                                       {QStringLiteral("sw_version"), QStringLiteral("4.3")},
+                                       {QStringLiteral("api_version"), 19}});
 
 private:
     void answer(QTcpSocket *socket, const QByteArray &request)
     {
         const QString path = FakeServer::path(request);
 
+        if (failing.contains(path)) {
+            FakeServer::reply(socket, {}, "text/plain", failing.value(path));
+
+            return;
+        }
+
         if (path == QLatin1String("/api/serverinfo")) {
-            FakeServer::reply(socket,
-                              json({{QStringLiteral("name"), QStringLiteral("Tvheadend")},
-                                    {QStringLiteral("sw_version"), QStringLiteral("4.3")},
-                                    {QStringLiteral("api_version"), 19}}));
+            FakeServer::reply(socket, serverInfoReply);
         } else if (path == QLatin1String("/api/channel/grid")) {
             FakeServer::reply(socket, page(m_channels));
         } else if (path == QLatin1String("/api/epg/events/grid")) {
             const int offset = form(request).queryItemValue(QStringLiteral("start")).toInt();
+
+            if (offset == failingGuideOffset) {
+                FakeServer::reply(socket, {}, "text/plain", 500);
+
+                return;
+            }
+
             FakeServer::reply(socket, m_guide(offset));
         } else if (path.startsWith(QLatin1String("/api/dvr/entry/"))) {
             FakeServer::reply(socket, dvrReply, "application/json", dvrStatus);
@@ -342,6 +360,69 @@ private Q_SLOTS:
         QTRY_COMPARE(failed.size(), 1);
     }
 
+    // A refresh that fails reports why and no channels, so the cached ones stay.
+    static void failsWhenRequestFails_data()
+    {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QString>("message");
+
+        QTest::newRow("wrong login")
+            << QStringLiteral("/api/serverinfo") << 401 << QStringLiteral("Authentication failed");
+        QTest::newRow("no permission")
+            << QStringLiteral("/api/serverinfo") << 403 << QStringLiteral("Access denied");
+        QTest::newRow("channels need login") << QStringLiteral("/api/channel/grid") << 401
+                                             << QStringLiteral("Loading channels failed");
+        QTest::newRow("channels fail") << QStringLiteral("/api/channel/grid") << 500
+                                       << QStringLiteral("Loading channels failed");
+    }
+
+    static void failsWhenRequestFails()
+    {
+        QFETCH(QString, path);
+        QFETCH(int, status);
+        QFETCH(QString, message);
+
+        Server server(oneChannel(), emptyGuide());
+        server.failing.insert(path, status);
+        TvheadendSource source(server.config());
+        QSignalSpy failed(&source, &Source::failed);
+        QSignalSpy channels(&source, &Source::channelsReady);
+        QSignalSpy guide(&source, &Source::guideReady);
+
+        source.refresh(3);
+
+        QTRY_COMPARE(failed.size(), 1);
+        QVERIFY2(failed.first().first().toString().contains(message),
+                 qPrintable(failed.first().first().toString()));
+        QVERIFY(channels.isEmpty());
+        QVERIFY(guide.isEmpty());
+        QVERIFY(!server.paths().contains(QStringLiteral("/api/epg/events/grid")));
+    }
+
+    // The channels are still good when the guide fails; no part of the guide is reported.
+    static void reportsFailedGuidePage()
+    {
+        Server server(oneChannel(), [](int offset) {
+            return page(events(offset, s_pageSize), 3 * s_pageSize);
+        });
+        server.failingGuideOffset = s_pageSize;
+        TvheadendSource source(server.config());
+        QSignalSpy channels(&source, &Source::channelsReady);
+        QSignalSpy guide(&source, &Source::guideReady);
+        QSignalSpy guideFailed(&source, &Source::guideFailed);
+        QSignalSpy failed(&source, &Source::failed);
+
+        source.refresh(3);
+
+        QTRY_COMPARE(guideFailed.size(), 1);
+        QCOMPARE(channels.size(), 1);
+        QVERIFY(guide.isEmpty());
+        QVERIFY(failed.isEmpty());
+        // No pages after the failed one.
+        QCOMPARE(server.guideOffsets(), QList<int>({0, s_pageSize}));
+    }
+
     static void streamsWithLogin()
     {
         Server server(oneChannel(), emptyGuide());
@@ -436,6 +517,94 @@ private Q_SLOTS:
 
         QTRY_COMPARE(finished.size(), 1);
         QVERIFY(finished.first().at(0).toBool());
+    }
+
+    // The recording stays when the server refuses to remove it.
+    static void reportsFailedCancel_data()
+    {
+        cancelsRecording_data();
+    }
+
+    static void reportsFailedCancel()
+    {
+        QFETCH(QString, state);
+
+        Server server(oneChannel(), emptyGuide());
+        server.dvrStatus = 500;
+        TvheadendSource source(server.config());
+        QSignalSpy removed(&source, &Source::recordingRemoved);
+        QSignalSpy notification(&source, &Source::notification);
+
+        source.cancelRecording(recordable(42, QStringLiteral("dvr-1"), state));
+
+        QTRY_COMPARE(notification.size(), 1);
+        QVERIFY(notification.first().first().toString().contains(
+            QLatin1String("Could not cancel recording")));
+        QVERIFY(removed.isEmpty());
+    }
+
+    static void testFails_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QByteArray>("serverInfo");
+        QTest::addColumn<QString>("message");
+
+        QTest::newRow("wrong login")
+            << 401 << QByteArray() << QStringLiteral("Authentication failed");
+        QTest::newRow("no permission") << 403 << QByteArray() << QStringLiteral("Access denied");
+        QTest::newRow("not TVHeadend") << 200 << QByteArray(R"({"name":"nginx"})")
+                                       << QStringLiteral("does not look like TVHeadend");
+    }
+
+    static void testFails()
+    {
+        QFETCH(int, status);
+        QFETCH(QByteArray, serverInfo);
+        QFETCH(QString, message);
+
+        Server server(oneChannel(), emptyGuide());
+
+        if (status != 200) {
+            server.failing.insert(QStringLiteral("/api/serverinfo"), status);
+        }
+
+        server.serverInfoReply = serverInfo;
+        TvheadendSource source(server.config());
+        QSignalSpy finished(&source, &Source::testFinished);
+
+        source.test();
+
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(!finished.first().at(0).toBool());
+        QVERIFY2(finished.first().at(1).toString().contains(message),
+                 qPrintable(finished.first().at(1).toString()));
+    }
+
+    static void testFailsWithoutAddress()
+    {
+        TvheadendSource source(SourceConfig::fromServer(ServerConfig()));
+        QSignalSpy finished(&source, &Source::testFinished);
+
+        source.test();
+
+        QCOMPARE(finished.size(), 1);
+        QVERIFY(!finished.first().at(0).toBool());
+        QCOMPARE(finished.first().at(1).toString(),
+                 QStringLiteral("Please enter a server address"));
+    }
+
+    static void testFailsWhenServerIsDown()
+    {
+        ServerConfig config;
+        config.host = QStringLiteral("127.0.0.1");
+        config.port = 1;
+        TvheadendSource source(SourceConfig::fromServer(config));
+        QSignalSpy finished(&source, &Source::testFinished);
+
+        source.test();
+
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(!finished.first().at(0).toBool());
     }
 };
 
