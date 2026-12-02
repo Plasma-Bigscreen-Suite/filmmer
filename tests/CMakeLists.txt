@@ -100,6 +100,16 @@ flimmer_add_test(
     LIBRARIES Qt6::Core
 )
 
+flimmer_add_test(
+    test_tvhapi
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/tvhapi.h
+        ${PROJECT_SOURCE_DIR}/src/tvhapi.cpp
+        ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
+        ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
+    LIBRARIES Qt6::Core Qt6::Network
+)
+
 # The sources and what they use; Source::create() needs all of them.
 set(flimmer_source_files
     ${PROJECT_SOURCE_DIR}/src/sources/source.h
