@@ -4,12 +4,11 @@
 
 #include "streamproxy.h"
 
+#include "fakeserver.h"
+
 #include <QPointer>
-#include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
-
-#include <functional>
 
 namespace
 {
@@ -36,53 +35,6 @@ QByteArray packets(int count, char fill = 'a')
 
     return data;
 }
-
-// Serves scripted replies and remembers what it was asked.
-class FakeServer : public QObject
-{
-public:
-    // Called for each request with its number (from 0).
-    using Handler = std::function<void(QTcpSocket *, const QByteArray &request, int number)>;
-
-    explicit FakeServer(Handler handler)
-        : m_handler(std::move(handler))
-    {
-        if (!m_server.listen(QHostAddress::LocalHost)) {
-            qFatal("Cannot listen on the loopback address");
-        }
-
-        connect(&m_server, &QTcpServer::newConnection, this, [this]() {
-            while (QTcpSocket *socket = m_server.nextPendingConnection()) {
-                connect(socket, &QTcpSocket::readyRead, this, [this, socket]() {
-                    const QByteArray request = socket->readAll();
-
-                    if (request.isEmpty()) {
-                        return;
-                    }
-
-                    m_requests.append(request);
-                    m_handler(socket, request, int(m_requests.size()) - 1);
-                });
-                connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-            }
-        });
-    }
-
-    QUrl url(const QString &path = QStringLiteral("/stream")) const
-    {
-        return QUrl(QStringLiteral("http://127.0.0.1:%1%2").arg(m_server.serverPort()).arg(path));
-    }
-
-    QList<QByteArray> requests() const
-    {
-        return m_requests;
-    }
-
-private:
-    QTcpServer m_server;
-    Handler m_handler;
-    QList<QByteArray> m_requests;
-};
 
 // What a player does: GET the relay address and read until the connection closes.
 struct Player {
