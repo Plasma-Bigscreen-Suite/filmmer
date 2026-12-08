@@ -26,6 +26,14 @@ flimmer_add_test(
 )
 
 flimmer_add_test(
+    test_networkauth
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
+        ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
+    LIBRARIES Qt6::Core Qt6::Network
+)
+
+flimmer_add_test(
     test_m3u
     SOURCES
         ${PROJECT_SOURCE_DIR}/src/m3u.cpp
