@@ -20,9 +20,9 @@ void setActiveServer(const ServerConfig &config);
 ServerConfig activeServer();
 
 // Answers HTTP Basic/Digest challenges from TVHeadend. Credentials can be
-// overridden per reply with setReplyCredentials(); otherwise the active
-// server credentials are used. Each reply gets exactly one attempt so wrong
-// credentials fail fast instead of looping.
+// overridden per reply with setReplyCredentials(), scoped to its original HTTP origin; otherwise
+// the active server credentials are used only for that server's HTTP origin. Each reply gets
+// exactly one attempt so wrong credentials fail fast instead of looping.
 void install(const QNetworkAccessManager *networkManager);
 void setReplyCredentials(QNetworkReply *reply, const QString &user, const QString &password);
 }
