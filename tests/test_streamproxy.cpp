@@ -156,9 +156,9 @@ private Q_SLOTS:
     {
         const QByteArray data = packets(10);
         // user:secret
-        const QByteArray expected = "Authorization: Basic dXNlcjpzZWNyZXQ=";
+        const QByteArray expected = "Basic dXNlcjpzZWNyZXQ=";
         FakeServer server([&](QTcpSocket *socket, const QByteArray &request, int) {
-            if (!request.contains(expected)) {
+            if (FakeServer::header(request, "Authorization") != expected) {
                 socket->write(
                     "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic "
                     "realm=\"x\"\r\nContent-Length: 0\r\n\r\n");
@@ -182,7 +182,7 @@ private Q_SLOTS:
     {
         const QByteArray data = packets(10);
         FakeServer server([&](QTcpSocket *socket, const QByteArray &request, int) {
-            if (!request.contains("Authorization: Basic dXNlcjpzZWNyZXQ=")) {
+            if (FakeServer::header(request, "Authorization") != "Basic dXNlcjpzZWNyZXQ=") {
                 socket->write(
                     "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic "
                     "realm=\"x\"\r\nContent-Length: 0\r\n\r\n");
@@ -222,7 +222,7 @@ private Q_SLOTS:
 
         QVERIFY(player.waitClosed());
         QVERIFY(player.head().startsWith("HTTP/1.1 401"));
-        QVERIFY(!server.requests().constFirst().contains("Authorization"));
+        QVERIFY(FakeServer::header(server.requests().constFirst(), "Authorization").isEmpty());
     }
 
     void hlsPlaylistRedirectsPlayer()

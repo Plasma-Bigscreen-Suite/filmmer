@@ -83,6 +83,22 @@ public:
         return QUrlQuery(target(request));
     }
 
+    // Header names are case-insensitive; their values retain their original bytes.
+    static QByteArray header(const QByteArray &request, const QByteArray &name)
+    {
+        const QByteArray head = request.left(request.indexOf("\r\n\r\n"));
+
+        for (const QByteArray &line : head.split('\n')) {
+            const qsizetype colon = line.indexOf(':');
+
+            if (colon >= 0 && line.left(colon).compare(name, Qt::CaseInsensitive) == 0) {
+                return line.mid(colon + 1).trimmed();
+            }
+        }
+
+        return {};
+    }
+
     static QByteArray body(const QByteArray &request)
     {
         const qsizetype end = request.indexOf("\r\n\r\n");

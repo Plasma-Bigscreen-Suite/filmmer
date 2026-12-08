@@ -80,7 +80,7 @@ private Q_SLOTS:
     {
         const QByteArray data = stream();
         FakeServer server([&](QTcpSocket *socket, const QByteArray &request, int) {
-            if (!request.contains("Authorization: Basic dXNlcjpzZWNyZXQ=")) {
+            if (FakeServer::header(request, "Authorization") != "Basic dXNlcjpzZWNyZXQ=") {
                 unauthorized(socket);
 
                 return;
@@ -126,7 +126,7 @@ private Q_SLOTS:
         QVERIFY(!server.requests().isEmpty());
 
         for (const QByteArray &request : server.requests()) {
-            QVERIFY(!request.contains("Authorization"));
+            QVERIFY(FakeServer::header(request, "Authorization").isEmpty());
         }
     }
 
