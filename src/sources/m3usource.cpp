@@ -6,6 +6,7 @@
 #include "m3usource.h"
 
 #include "m3u.h"
+#include "networkauth.h"
 #include "tvhapi.h"
 
 #include <QDateTime>
@@ -129,9 +130,10 @@ void M3uSource::requestStream(const QString &channelId)
     }
 
     // The player can't answer authentication challenges and would log credentials in the
-    // URL, so streams from the playlist's own server go through the local relay.
+    // URL, so streams from the playlist's own server (same scheme, host and port) go through
+    // the local relay.
     if (!m_server.username.isEmpty() && url.userName().isEmpty()
-        && url.host() == m_server.baseUrl().host()) {
+        && NetworkAuth::sameOrigin(url, m_server.baseUrl())) {
         Q_EMIT streamReady(
             channelId,
             {.url = url, .username = m_server.username, .password = m_server.password});

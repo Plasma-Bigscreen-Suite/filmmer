@@ -54,10 +54,11 @@ QString describeError(const QNetworkReply *reply, int status)
     return reply->errorString();
 }
 
-// A guide or playlist may live on another host than the server; it never gets the credentials.
+// A guide or playlist may live on another host, port or scheme than the server; it never gets
+// the credentials.
 void setCredentials(QNetworkReply *reply, const ServerConfig &config)
 {
-    if (reply->url().host() == config.baseUrl().host()) {
+    if (NetworkAuth::sameOrigin(reply->url(), config.baseUrl())) {
         NetworkAuth::setReplyCredentials(reply, config.username, config.password);
     } else {
         NetworkAuth::setReplyCredentials(reply, {}, {});

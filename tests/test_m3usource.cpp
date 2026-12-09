@@ -91,6 +91,94 @@ private Q_SLOTS:
         QVERIFY(target.playsDirectly());
     }
 
+    // The login belongs to the playlist's scheme, host and port, not to every service on its
+    // host: another port could be another program, and plain HTTP would send it unencrypted.
+    static void streamOnAnotherOriginGetsNoLogin_data()
+    {
+        QTest::addColumn<QString>("playlist");
+        QTest::addColumn<QString>("stream");
+        QTest::addColumn<bool>("login");
+
+        QTest::newRow("same origin") << QStringLiteral("http://iptv.local/playlist.m3u")
+                                     << QStringLiteral("http://iptv.local/live/1.ts") << true;
+        QTest::newRow("explicit default port")
+            << QStringLiteral("http://iptv.local/playlist.m3u")
+            << QStringLiteral("http://iptv.local:80/live/1.ts") << true;
+        QTest::newRow("host case") << QStringLiteral("http://iptv.local/playlist.m3u")
+                                   << QStringLiteral("http://IPTV.local/live/1.ts") << true;
+        QTest::newRow("another port")
+            << QStringLiteral("http://iptv.local/playlist.m3u")
+            << QStringLiteral("http://iptv.local:8080/live/1.ts") << false;
+        QTest::newRow("https to http") << QStringLiteral("https://iptv.local/playlist.m3u")
+                                       << QStringLiteral("http://iptv.local/live/1.ts") << false;
+    }
+
+    static void streamOnAnotherOriginGetsNoLogin()
+    {
+        QFETCH(QString, playlist);
+        QFETCH(QString, stream);
+        QFETCH(bool, login);
+
+        M3uSource source(playlistOn(playlist, QStringLiteral("me")));
+        source.restoreChannels({channel(QStringLiteral("one"), stream)});
+        QSignalSpy ready(&source, &Source::streamReady);
+
+        source.requestStream(QStringLiteral("one"));
+
+        QCOMPARE(ready.size(), 1);
+        const Source::StreamTarget target = targetOf(ready);
+        QCOMPARE(target.username.isEmpty(), !login);
+        QCOMPARE(target.password.isEmpty(), !login);
+    }
+
+    // A guide address in the playlist may point to another port of the playlist's host; it
+    // must not get the playlist's login when it asks for one.
+    static void guideOnAnotherPortGetsNoLogin()
+    {
+        FakeServer guide([](QTcpSocket *socket, const QByteArray &request, int) {
+            if (!FakeServer::header(request, "Authorization").isEmpty()) {
+                FakeServer::reply(socket, "<tv></tv>", "application/xml");
+
+                return;
+            }
+
+            socket->write(
+                "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic "
+                "realm=\"guide\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            socket->disconnectFromHost();
+        });
+        const QByteArray guideUrl = guide.url(QStringLiteral("/epg.xml")).toEncoded();
+        FakeServer playlist([&](QTcpSocket *socket, const QByteArray &request, int) {
+            if (FakeServer::header(request, "Authorization").isEmpty()) {
+                socket->write(
+                    "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic "
+                    "realm=\"playlist\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                socket->disconnectFromHost();
+
+                return;
+            }
+
+            FakeServer::reply(socket,
+                              "#EXTM3U url-tvg=\"" + guideUrl + "\"\n#EXTINF:-1,One\n/1.ts\n",
+                              "audio/x-mpegurl");
+        });
+        M3uSource source(playlistOn(playlist.url(QStringLiteral("/playlist.m3u")).toString(),
+                                    QStringLiteral("me")));
+        QSignalSpy channels(&source, &Source::channelsReady);
+        QSignalSpy guideFailed(&source, &Source::guideFailed);
+        QSignalSpy guideReady(&source, &Source::guideReady);
+
+        source.refresh(3);
+
+        QTRY_COMPARE(guideFailed.size() + guideReady.size(), 1);
+        QCOMPARE(channels.size(), 1);
+        QVERIFY(!guide.requests().isEmpty());
+
+        for (const QByteArray &request : guide.requests()) {
+            QVERIFY(FakeServer::header(request, "Authorization").isEmpty());
+        }
+    }
+
     // A login in the stream address is the stream's own; the relay uses it.
     static void loginInStreamUrlIsKept()
     {

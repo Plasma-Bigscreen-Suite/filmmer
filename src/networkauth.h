@@ -25,6 +25,10 @@ ServerConfig activeServer();
 // exactly one attempt so wrong credentials fail fast instead of looping.
 void install(const QNetworkAccessManager *networkManager);
 void setReplyCredentials(QNetworkReply *reply, const QString &user, const QString &password);
+
+// True when both addresses have the same scheme, host and effective port, the scope that
+// credentials belong to.
+bool sameOrigin(const QUrl &one, const QUrl &other);
 }
 
 #endif // NETWORKAUTH_H
