@@ -19,16 +19,15 @@ constexpr const char *s_user = "tvhUser";
 constexpr const char *s_password = "tvhPassword";
 // Keeps explicit credentials bound to the origin that was originally requested.
 constexpr const char *s_origin = "tvhCredentialOrigin";
+}
 
-// Credentials belong to one scheme, host and effective port.
-bool sameOrigin(const QUrl &one, const QUrl &other)
+bool NetworkAuth::sameOrigin(const QUrl &one, const QUrl &other)
 {
     const auto port = [](const QUrl &url) {
         return url.port(url.scheme() == QLatin1String("https") ? 443 : 80);
     };
 
     return one.scheme() == other.scheme() && one.host() == other.host() && port(one) == port(other);
-}
 }
 
 void NetworkAuth::setActiveServer(const ServerConfig &config)
