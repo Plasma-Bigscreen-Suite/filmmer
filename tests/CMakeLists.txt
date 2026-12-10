@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 
-find_package(Qt6 REQUIRED COMPONENTS Test Qml)
+find_package(Qt6 REQUIRED COMPONENTS Test Qml Gui)
 
 # Each test builds the sources it needs, so it runs without the QML module and
 # without a server.
@@ -106,6 +106,29 @@ flimmer_add_test(
         ${PROJECT_SOURCE_DIR}/src/sources/sourceconfig.cpp
         ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
     LIBRARIES Qt6::Core
+)
+
+flimmer_add_test(
+    test_sourceurlstore
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/sourceurlstore.h
+        ${PROJECT_SOURCE_DIR}/src/sourceurlstore.cpp
+    LIBRARIES Qt6::Core
+)
+
+flimmer_add_test(
+    test_appsettings
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/appsettings.h
+        ${PROJECT_SOURCE_DIR}/src/appsettings.cpp
+        ${PROJECT_SOURCE_DIR}/src/colorschemes.cpp
+        ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
+        ${PROJECT_SOURCE_DIR}/src/secretstore.cpp
+        ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
+        ${PROJECT_SOURCE_DIR}/src/sourceurlstore.h
+        ${PROJECT_SOURCE_DIR}/src/sourceurlstore.cpp
+        ${PROJECT_SOURCE_DIR}/src/streambuffer.cpp
+    LIBRARIES Qt6::Gui Qt6::Qml Qt6::Network Qt6Keychain::Qt6Keychain
 )
 
 # The sources and what they use; Source::create() needs all of them.

@@ -169,6 +169,9 @@ void TvhBackend::createSource()
 void TvhBackend::applySettings(bool serverChanged)
 {
     const ServerConfig server = AppSettings::instance()->server();
+    // Without a source at startup (the playlist address was still in the secret
+    // store) the cache wasn't loaded yet.
+    const bool hadSource = m_source != nullptr;
 
     // The stream profile is part of the source's settings as well.
     if (!serverChanged && m_source && m_source->config() != sourceConfig(server)) {
@@ -184,6 +187,8 @@ void TvhBackend::applySettings(bool serverChanged)
 
         if (m_database.serverIdentity() != server.identity()) {
             clearCache();
+        } else if (!hadSource) {
+            loadCache();
         }
     }
 
