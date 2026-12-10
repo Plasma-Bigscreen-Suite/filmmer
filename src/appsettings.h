@@ -13,13 +13,20 @@
 #include <QVariantMap>
 #include <qqmlregistration.h>
 
+#include <memory>
+
 class QQmlEngine;
 class QJSEngine;
+class SecretStore;
+class SourceUrlStore;
+struct SourceUrls;
 
 // Persistent application settings. Non-secret values go to the regular
-// config file (~/.config/flimmer/flimmer.conf), the
-// password is stored in the system secret store (KWallet / Secret Service)
-// through QtKeychain and is never exposed to QML in plain text.
+// config file (~/.config/flimmer/flimmer.conf). The password and the source
+// addresses, which may carry credentials, are stored in the system secret
+// store (KWallet / Secret Service) through QtKeychain; see SourceUrlStore for
+// the addresses' fallback when there is none. The password is never exposed
+// to QML in plain text.
 class AppSettings : public QObject
 {
     Q_OBJECT
@@ -51,6 +58,13 @@ class AppSettings : public QObject
 public:
     static AppSettings *instance();
     static AppSettings *create(QQmlEngine *, QJSEngine *);
+
+    // instance() uses the system secret store. 'urlFallbackPath' is where the
+    // source addresses go when the secret store can't take them.
+    AppSettings(std::unique_ptr<SecretStore> secrets,
+                const QString &urlFallbackPath,
+                QObject *parent = nullptr);
+    ~AppSettings() override;
 
     [[nodiscard]] QString backend() const
     {
@@ -119,9 +133,11 @@ public:
         return m_confirmQuit;
     }
 
+    // Also true while the playlist address is still being read from the secret store.
     [[nodiscard]] bool configured() const
     {
-        return m_server.isValid();
+        return m_server.isValid()
+            || (m_urlsPending && m_server.backend == ServerConfig::Backend::M3u);
     }
 
     [[nodiscard]] bool credentialsReady() const
@@ -129,10 +145,7 @@ public:
         return m_credentialsReady;
     }
 
-    [[nodiscard]] QString secretStoreStatus() const
-    {
-        return m_secretStoreStatus;
-    }
+    [[nodiscard]] QString secretStoreStatus() const;
 
     [[nodiscard]] QString lastChannel() const
     {
@@ -177,10 +190,11 @@ Q_SIGNALS:
     void saved(bool serverChanged);
 
 private:
-    explicit AppSettings(QObject *parent = nullptr);
     void loadPassword();
     void storePassword(const QString &password);
-    void setSecretStoreStatus(const QString &status);
+    void setPasswordStatus(const QString &status);
+    void applyLoadedUrls(const SourceUrls &urls);
+    void updateCredentialsReady();
 
     ServerConfig m_server;
     QString m_streamProfile;
@@ -191,8 +205,13 @@ private:
     QString m_lastChannel;
     QString m_colorScheme;
     QVariantList m_colorSchemes;
+    std::unique_ptr<SecretStore> m_secrets;
+    SourceUrlStore *m_urlStore;
+    // Waiting for the secret store to return the password or the source addresses.
+    bool m_passwordPending = false;
+    bool m_urlsPending = false;
     bool m_credentialsReady = false;
-    QString m_secretStoreStatus;
+    QString m_passwordStatus;
 };
 
 #endif // APPSETTINGS_H

@@ -6,18 +6,18 @@
 
 #include "colorschemes.h"
 #include "networkauth.h"
+#include "secretstore.h"
+#include "sourceurlstore.h"
 #include "streambuffer.h"
 
+#include <QPointer>
 #include <QQmlEngine>
 #include <QSettings>
-
-#include <qt6keychain/keychain.h>
+#include <QStandardPaths>
 
 namespace
 {
-const QString s_keychainService = // NOLINT(bugprone-throwing-static-initialization)
-    QStringLiteral("flimmer");
-const QString s_keychainKey = // NOLINT(bugprone-throwing-static-initialization)
+const QString s_passwordKey = // NOLINT(bugprone-throwing-static-initialization)
     QStringLiteral("server-password");
 
 constexpr int32_t kDefaultGuideDays = 14;
@@ -27,7 +27,10 @@ constexpr int32_t kMaxPort = 65535;
 
 AppSettings *AppSettings::instance()
 {
-    static auto *s_instance = new AppSettings;
+    static auto *s_instance =
+        new AppSettings(std::make_unique<KeychainSecretStore>(),
+                        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                            + QStringLiteral("/source-urls.json"));
     return s_instance;
 }
 
@@ -38,8 +41,12 @@ AppSettings *AppSettings::create(QQmlEngine *, QJSEngine *)
     return self;
 }
 
-AppSettings::AppSettings(QObject *parent)
+AppSettings::AppSettings(std::unique_ptr<SecretStore> secrets,
+                         const QString &urlFallbackPath,
+                         QObject *parent)
     : QObject(parent)
+    , m_secrets(std::move(secrets))
+    , m_urlStore(new SourceUrlStore(m_secrets.get(), urlFallbackPath, this))
 {
     QSettings settings;
 
@@ -52,8 +59,6 @@ AppSettings::AppSettings(QObject *parent)
     m_server.port = settings.value(QStringLiteral("port"), kDefaultTvhPort).toInt();
     m_server.https = settings.value(QStringLiteral("https"), false).toBool();
     m_server.username = settings.value(QStringLiteral("username")).toString();
-    m_server.playlistUrl = settings.value(QStringLiteral("playlistUrl")).toString();
-    m_server.xmltvUrl = settings.value(QStringLiteral("xmltvUrl")).toString();
     settings.endGroup();
 
     m_streamProfile =
@@ -73,9 +78,20 @@ AppSettings::AppSettings(QObject *parent)
             .toString();
     m_colorSchemes = ColorSchemes::available();
 
+    connect(m_urlStore, &SourceUrlStore::loaded, this, &AppSettings::applyLoadedUrls);
+    connect(m_urlStore,
+            &SourceUrlStore::noticeChanged,
+            this,
+            &AppSettings::secretStoreStatusChanged);
+
     NetworkAuth::setActiveServer(m_server);
+    m_urlsPending = true;
+    m_urlStore->load();
     loadPassword();
+    m_credentialsReady = !m_passwordPending && !m_urlsPending;
 }
+
+AppSettings::~AppSettings() = default;
 
 void AppSettings::setLastChannel(const QString &uuid)
 {
@@ -101,63 +117,96 @@ void AppSettings::previewColorScheme(const QString &id)
 void AppSettings::loadPassword()
 {
     if (m_server.username.isEmpty()) {
-        m_credentialsReady = true;
         return;
     }
 
-    auto *job = new QKeychain::ReadPasswordJob(s_keychainService, this);
-    job->setKey(s_keychainKey);
-    connect(job, &QKeychain::Job::finished, this, [this, job] {
-        if (job->error() == QKeychain::NoError) {
-            m_server.password = job->textData();
-            setSecretStoreStatus({});
-        } else if (job->error() != QKeychain::EntryNotFound) {
-            qWarning() << "Reading password from secret store failed:" << job->errorString();
-            setSecretStoreStatus(tr("Secret store unavailable: %1").arg(job->errorString()));
-        }
+    m_passwordPending = true;
+    const QPointer<AppSettings> self(this);
 
-        NetworkAuth::setActiveServer(m_server);
-        m_credentialsReady = true;
-        Q_EMIT changed();
-        Q_EMIT credentialsReadyChanged();
-    });
-    job->start();
+    m_secrets->read(s_passwordKey,
+                    [self](SecretStore::Result result, const QString &value, const QString &error) {
+                        if (!self) {
+                            return;
+                        }
+
+                        if (result == SecretStore::Result::Ok) {
+                            self->m_server.password = value;
+                            self->setPasswordStatus({});
+                        } else if (result == SecretStore::Result::Failed) {
+                            qWarning() << "Reading password from secret store failed:" << error;
+                            self->setPasswordStatus(tr("Secret store unavailable: %1").arg(error));
+                        }
+
+                        NetworkAuth::setActiveServer(self->m_server);
+                        self->m_passwordPending = false;
+                        Q_EMIT self->changed();
+                        self->updateCredentialsReady();
+                    });
 }
 
 void AppSettings::storePassword(const QString &password)
 {
-    QKeychain::Job *job;
-    if (password.isEmpty()) {
-        job = new QKeychain::DeletePasswordJob(s_keychainService, this);
-    } else {
-        auto *write = new QKeychain::WritePasswordJob(s_keychainService, this);
-        write->setTextData(password);
-        job = write;
-    }
-
-    job->setKey(s_keychainKey);
-    connect(job, &QKeychain::Job::finished, this, [this, job, password] {
-        if (job->error() == QKeychain::NoError
-            || (password.isEmpty() && job->error() == QKeychain::EntryNotFound)) {
-            setSecretStoreStatus({});
-        } else {
-            qWarning() << "Storing password in secret store failed:" << job->errorString();
-            setSecretStoreStatus(
-                tr("Password could not be stored securely and is kept for this session only (%1)")
-                    .arg(job->errorString()));
+    const QPointer<AppSettings> self(this);
+    const auto done = [self](SecretStore::Result result, const QString &error) {
+        if (!self) {
+            return;
         }
-    });
-    job->start();
+
+        if (result == SecretStore::Result::Ok) {
+            self->setPasswordStatus({});
+        } else {
+            qWarning() << "Storing password in secret store failed:" << error;
+            self->setPasswordStatus(
+                tr("Password could not be stored securely and is kept for this session only (%1)")
+                    .arg(error));
+        }
+    };
+
+    if (password.isEmpty()) {
+        m_secrets->remove(s_passwordKey, done);
+    } else {
+        m_secrets->write(s_passwordKey, password, done);
+    }
 }
 
-void AppSettings::setSecretStoreStatus(const QString &status)
+void AppSettings::setPasswordStatus(const QString &status)
 {
-    if (status == m_secretStoreStatus) {
+    if (status == m_passwordStatus) {
         return;
     }
 
-    m_secretStoreStatus = status;
+    m_passwordStatus = status;
     Q_EMIT secretStoreStatusChanged();
+}
+
+QString AppSettings::secretStoreStatus() const
+{
+    QStringList lines{m_passwordStatus, m_urlStore->notice()};
+    lines.removeAll(QString());
+
+    return lines.join(QLatin1Char('\n'));
+}
+
+void AppSettings::applyLoadedUrls(const SourceUrls &urls)
+{
+    m_server.playlistUrl = urls.playlist;
+    m_server.xmltvUrl = urls.xmltv;
+    m_urlsPending = false;
+
+    NetworkAuth::setActiveServer(m_server);
+    Q_EMIT changed();
+    updateCredentialsReady();
+}
+
+void AppSettings::updateCredentialsReady()
+{
+    const bool ready = !m_passwordPending && !m_urlsPending;
+    if (ready == m_credentialsReady) {
+        return;
+    }
+
+    m_credentialsReady = ready;
+    Q_EMIT credentialsReadyChanged();
 }
 
 void AppSettings::save(const QVariantMap &values)
@@ -209,8 +258,6 @@ void AppSettings::save(const QVariantMap &values)
     settings.setValue(QStringLiteral("port"), m_server.port);
     settings.setValue(QStringLiteral("https"), m_server.https);
     settings.setValue(QStringLiteral("username"), m_server.username);
-    settings.setValue(QStringLiteral("playlistUrl"), m_server.playlistUrl);
-    settings.setValue(QStringLiteral("xmltvUrl"), m_server.xmltvUrl);
     settings.endGroup();
     settings.setValue(QStringLiteral("playback/profile"), m_streamProfile);
     settings.setValue(QStringLiteral("guide/days"), m_guideDays);
@@ -222,6 +269,15 @@ void AppSettings::save(const QVariantMap &values)
 
     if (m_server.password != previous.password) {
         storePassword(m_server.password);
+    }
+
+    // While the stored addresses can't be read the fields show them empty; saving
+    // other settings then leaves the stored ones alone.
+    const SourceUrls urls{.playlist = m_server.playlistUrl, .xmltv = m_server.xmltvUrl};
+    if (urls != SourceUrls{.playlist = previous.playlistUrl, .xmltv = previous.xmltvUrl}) {
+        m_urlStore->store(urls);
+        m_urlsPending = false;
+        updateCredentialsReady();
     }
 
     NetworkAuth::setActiveServer(m_server);

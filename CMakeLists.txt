@@ -139,6 +139,8 @@ qt_add_qml_module(flimmer
         src/serverconfig.h src/serverconfig.cpp
         src/colorschemes.h src/colorschemes.cpp
         src/networkauth.h src/networkauth.cpp
+        src/secretstore.h src/secretstore.cpp
+        src/sourceurlstore.h src/sourceurlstore.cpp
         src/appsettings.h src/appsettings.cpp
         src/tvhapi.h src/tvhapi.cpp
         src/m3u.h src/m3u.cpp
