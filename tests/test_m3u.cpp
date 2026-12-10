@@ -4,6 +4,7 @@
 
 #include "m3u.h"
 
+#include <QElapsedTimer>
 #include <QTest>
 
 namespace
@@ -100,6 +101,45 @@ private Q_SLOTS:
         // Both share the guide channel.
         QCOMPARE(playlist.guideMap.byId.value(QStringLiteral("zdf")),
                  QStringList({QStringLiteral("zdf"), QStringLiteral("zdf#2")}));
+    }
+
+    // An id taken by another channel is skipped, as before.
+    static void skipsIdsTakenByOtherChannels()
+    {
+        const QByteArray data =
+            "#EXTM3U\n"
+            "#EXTINF:-1 tvg-id=\"zdf\",ZDF\nhttp://a/1\n"
+            "#EXTINF:-1 tvg-id=\"zdf#2\",ZDF 2\nhttp://a/2\n"
+            "#EXTINF:-1 tvg-id=\"zdf\",ZDF HD\nhttp://a/3\n"
+            "#EXTINF:-1 tvg-id=\"zdf\",ZDF UHD\nhttp://a/4\n";
+
+        const M3u::Playlist playlist = M3u::parse(data, s_source);
+
+        QCOMPARE(playlist.channels.at(0).uuid, QStringLiteral("zdf"));
+        QCOMPARE(playlist.channels.at(1).uuid, QStringLiteral("zdf#2"));
+        QCOMPARE(playlist.channels.at(2).uuid, QStringLiteral("zdf#3"));
+        QCOMPARE(playlist.channels.at(3).uuid, QStringLiteral("zdf#4"));
+    }
+
+    // Playlists from the provider may repeat one id thousands of times. Numbering them must
+    // not take time quadratic in their count, as parsing runs on the UI thread.
+    static void numbersManyDuplicatesQuickly()
+    {
+        constexpr int s_count = 20000;
+        QByteArray data = "#EXTM3U\n";
+
+        for (int i = 0; i < s_count; ++i) {
+            data += "#EXTINF:-1 tvg-id=\"same\",Same\nhttp://a/" + QByteArray::number(i) + "\n";
+        }
+
+        QElapsedTimer timer;
+        timer.start();
+        const M3u::Playlist playlist = M3u::parse(data, s_source);
+
+        // Linear numbering takes well under a second; the quadratic one took over a minute.
+        QCOMPARE_LT(timer.elapsed(), 10000);
+        QCOMPARE(playlist.channels.size(), s_count);
+        QCOMPARE(playlist.channels.last().uuid, QStringLiteral("same#%1").arg(s_count));
     }
 
     static void mapsNamesForTheGuide()
