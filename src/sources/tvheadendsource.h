@@ -18,6 +18,9 @@ class TvheadendSource : public Source
     Q_OBJECT
 
 public:
+    // Field of the SourceConfig with the server's stream profile ("pass", …).
+    static constexpr QLatin1StringView StreamProfile{"streamProfile"};
+
     explicit TvheadendSource(const SourceConfig &config, QObject *parent = nullptr);
 
     [[nodiscard]] Capabilities capabilities() const override

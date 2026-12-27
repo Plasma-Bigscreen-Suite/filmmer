@@ -117,9 +117,9 @@ private Q_SLOTS:
         QVERIFY(again.credentialsReady());
         QCOMPARE(store->reads, reads);
 
-        // The server's credentials are answered to its host only.
+        // The server's credentials are answered to its origin only.
         QCOMPARE(NetworkAuth::credentials().size(), 1);
-        QCOMPARE(NetworkAuth::credentials().first().host, QStringLiteral("tv.local"));
+        QCOMPARE(NetworkAuth::credentials().first().origin, config.serverConfig().baseUrl());
     }
 
     void keepsOldServerWhenWalletFails()

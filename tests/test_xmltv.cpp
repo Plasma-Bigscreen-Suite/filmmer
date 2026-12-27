@@ -6,6 +6,7 @@
 
 #include <QDateTime>
 #include <QTest>
+#include <QThread>
 #include <QTimeZone>
 
 namespace
@@ -207,6 +208,89 @@ private Q_SLOTS:
 
         QVERIFY(events.isEmpty());
         QVERIFY(!error.isEmpty());
+    }
+
+    static void parsesInThread()
+    {
+        const QByteArray data = R"(<tv>
+  <programme start="20261015200000 +0200" stop="20261015201500 +0200" channel="das.erste.de">
+    <title>Tagesschau</title>
+  </programme>
+</tv>)";
+        QObject context;
+        QVector<EpgEvent> events;
+        QString error = QStringLiteral("not called");
+        QThread *thread = nullptr;
+
+        Xmltv::parseInThread(&context,
+                             data,
+                             channelMap(),
+                             s_from,
+                             s_to,
+                             [&](const QVector<EpgEvent> &parsed, const QString &message) {
+                                 events = parsed;
+                                 error = message;
+                                 thread = QThread::currentThread();
+                             });
+
+        QTRY_VERIFY(thread != nullptr);
+        QCOMPARE(thread, context.thread());
+        QVERIFY(error.isEmpty());
+        QCOMPARE(events.size(), 1);
+        QCOMPARE(events.first().title, QStringLiteral("Tagesschau"));
+    }
+
+    static void parsesInThreadReportsErrors()
+    {
+        QObject context;
+        QString error;
+        bool called = false;
+
+        Xmltv::parseInThread(&context,
+                             "<html></html>",
+                             channelMap(),
+                             s_from,
+                             s_to,
+                             [&](const QVector<EpgEvent> &events, const QString &message) {
+                                 QVERIFY(events.isEmpty());
+                                 error = message;
+                                 called = true;
+                             });
+
+        QTRY_VERIFY(called);
+        QVERIFY(!error.isEmpty());
+    }
+
+    static void parseInThreadOutlivesContext()
+    {
+        bool gone = false;
+        bool later = false;
+
+        {
+            QObject context;
+            Xmltv::parseInThread(&context,
+                                 "<tv></tv>",
+                                 channelMap(),
+                                 s_from,
+                                 s_to,
+                                 [&](const QVector<EpgEvent> &, const QString &) {
+                                     gone = true;
+                                 });
+        }
+
+        // A parse started afterwards is done after the first one in practice.
+        QObject context;
+        Xmltv::parseInThread(&context,
+                             "<tv></tv>",
+                             channelMap(),
+                             s_from,
+                             s_to,
+                             [&](const QVector<EpgEvent> &, const QString &) {
+                                 later = true;
+                             });
+
+        QTRY_VERIFY(later);
+        QVERIFY(!gone);
     }
 };
 

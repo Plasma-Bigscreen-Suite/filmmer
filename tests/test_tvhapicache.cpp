@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
-#include "fakeserver.h"
+#include "fakehttpserver.h"
 #include "tvhapi.h"
 
 #include <QTemporaryDir>
@@ -17,8 +17,8 @@ private Q_SLOTS:
     void reusesDownloadsAcrossRestartsAndTokenRenewal()
     {
         QTemporaryDir directory;
-        FakeServer server([](const FakeServer::Request &) {
-            return FakeServer::Reply{.body = "guide"};
+        FakeHttpServer server([](const FakeHttpServer::Request &) {
+            return FakeHttpServer::Reply{.body = "guide"};
         });
         const QUrl url(server.address() + QStringLiteral("guide"));
 
@@ -61,8 +61,8 @@ private Q_SLOTS:
     void customAuthorizationKeepsAccountsSeparate()
     {
         QTemporaryDir directory;
-        FakeServer server([](const FakeServer::Request &) {
-            return FakeServer::Reply{.body = "guide"};
+        FakeHttpServer server([](const FakeHttpServer::Request &) {
+            return FakeHttpServer::Reply{.body = "guide"};
         });
         TvhApi api(nullptr, directory.path());
         const QUrl url(server.address());
@@ -85,8 +85,9 @@ private Q_SLOTS:
     {
         QTemporaryDir directory;
         int calls = 0;
-        FakeServer server([&calls](const FakeServer::Request &) {
-            return ++calls == 1 ? FakeServer::Reply{.status = 500} : FakeServer::Reply{.body = {}};
+        FakeHttpServer server([&calls](const FakeHttpServer::Request &) {
+            return ++calls == 1 ? FakeHttpServer::Reply{.status = 500}
+                                : FakeHttpServer::Reply{.body = {}};
         });
         TvhApi api(nullptr, directory.path());
         const QUrl url(server.address());
@@ -112,8 +113,8 @@ private Q_SLOTS:
     void abortingACacheLookupDoesNotFetchOrCallBack()
     {
         QTemporaryDir directory;
-        FakeServer server([](const FakeServer::Request &) {
-            return FakeServer::Reply{.body = "guide"};
+        FakeHttpServer server([](const FakeHttpServer::Request &) {
+            return FakeHttpServer::Reply{.body = "guide"};
         });
         TvhApi api(nullptr, directory.path());
         const QUrl url(server.address());
@@ -136,8 +137,8 @@ private Q_SLOTS:
     void postGuideUsesAStablePageKey()
     {
         QTemporaryDir directory;
-        FakeServer server([](const FakeServer::Request &) {
-            return FakeServer::Reply{.body = "page"};
+        FakeHttpServer server([](const FakeHttpServer::Request &) {
+            return FakeHttpServer::Reply{.body = "page"};
         });
         ServerConfig config;
         config.host = QStringLiteral("127.0.0.1");

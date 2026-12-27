@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
-#include "fakeserver.h"
+#include "fakehttpserver.h"
 #include "sources/stalker.h"
 #include "sources/stalkersource.h"
 
@@ -42,7 +42,7 @@ struct Portal {
     bool expireOnce = false;
     QByteArray authReply = R"({"js":true})";
 
-    FakeServer::Reply answer(const FakeServer::Request &request)
+    FakeHttpServer::Reply answer(const FakeHttpServer::Request &request)
     {
         if (request.url.path() != QLatin1String("/stalker_portal/server/load.php")) {
             return {.status = 404, .body = "Not found", .type = "text/html"};
@@ -259,7 +259,7 @@ private Q_SLOTS:
     void loadsFromPortal()
     {
         Portal portal;
-        FakeServer server([&portal](const FakeServer::Request &request) {
+        FakeHttpServer server([&portal](const FakeHttpServer::Request &request) {
             return portal.answer(request);
         });
         StalkerSource source(config(server.address()));
@@ -314,18 +314,18 @@ private Q_SLOTS:
     void fallsBackToDailyChannelGuide()
     {
         Portal portal;
-        FakeServer server([&](const FakeServer::Request &request) {
+        FakeHttpServer server([&](const FakeHttpServer::Request &request) {
             const QString action = request.query(QStringLiteral("action"));
 
             if (action == QLatin1String("get_epg_info")) {
-                return FakeServer::Reply{.body = {}};
+                return FakeHttpServer::Reply{.body = {}};
             }
 
             if (action == QLatin1String("get_simple_data_table")) {
                 const bool second = request.query(QStringLiteral("p")) == QLatin1String("1");
                 const QByteArray id = second ? "2" : "1";
 
-                return FakeServer::Reply{
+                return FakeHttpServer::Reply{
                     .body = "{\"js\":{\"total_items\":\"2\",\"max_page_items\":1,\"data\":[{"
                             "\"id\":" + id + ",\"ch_id\":\"1\",\"name\":\"News\","
                             "\"start_timestamp\":1893495600,\"stop_timestamp\":1893499200}]}}"};
@@ -358,15 +358,15 @@ private Q_SLOTS:
     void loadsGuideForChannelAlreadyPlaying()
     {
         Portal portal;
-        FakeServer server([&](const FakeServer::Request &request) {
+        FakeHttpServer server([&](const FakeHttpServer::Request &request) {
             const QString action = request.query(QStringLiteral("action"));
 
             if (action == QLatin1String("get_epg_info")) {
-                return FakeServer::Reply{.body = {}};
+                return FakeHttpServer::Reply{.body = {}};
             }
 
             if (action == QLatin1String("get_simple_data_table")) {
-                return FakeServer::Reply{.body = fixture(QStringLiteral("epg.json"))};
+                return FakeHttpServer::Reply{.body = fixture(QStringLiteral("epg.json"))};
             }
 
             return portal.answer(request);
@@ -388,7 +388,7 @@ private Q_SLOTS:
     void sendsTheSelectedGuideTimeZone()
     {
         Portal portal;
-        FakeServer server([&portal](const FakeServer::Request &request) {
+        FakeHttpServer server([&portal](const FakeHttpServer::Request &request) {
             return portal.answer(request);
         });
         StalkerSource source(config(server.address()));
@@ -408,9 +408,9 @@ private Q_SLOTS:
     void requestsThePreviousProviderDateForPositiveOffsets()
     {
         Portal portal;
-        FakeServer server([&portal](const FakeServer::Request &request) {
+        FakeHttpServer server([&portal](const FakeHttpServer::Request &request) {
             if (request.query(QStringLiteral("action")) == QLatin1String("get_simple_data_table")) {
-                return FakeServer::Reply{.body = fixture(QStringLiteral("epg.json"))};
+                return FakeHttpServer::Reply{.body = fixture(QStringLiteral("epg.json"))};
             }
 
             return portal.answer(request);
@@ -437,7 +437,7 @@ private Q_SLOTS:
     void renewsExpiredToken()
     {
         Portal portal;
-        FakeServer server([&portal](const FakeServer::Request &request) {
+        FakeHttpServer server([&portal](const FakeHttpServer::Request &request) {
             return portal.answer(request);
         });
         StalkerSource source(config(server.address()));
@@ -462,7 +462,7 @@ private Q_SLOTS:
     {
         Portal portal;
         portal.authReply = R"({"js":false})";
-        FakeServer server([&portal](const FakeServer::Request &request) {
+        FakeHttpServer server([&portal](const FakeHttpServer::Request &request) {
             return portal.answer(request);
         });
         SourceConfig withLogin = config(server.address());
@@ -504,7 +504,7 @@ private Q_SLOTS:
 
     void notAPortal()
     {
-        FakeServer server([](const FakeServer::Request &) -> FakeServer::Reply {
+        FakeHttpServer server([](const FakeHttpServer::Request &) -> FakeHttpServer::Reply {
             return {.body = "<html>Hello</html>", .type = "text/html"};
         });
         StalkerSource source(config(server.address()));

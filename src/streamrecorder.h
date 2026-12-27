@@ -33,10 +33,7 @@ public:
     explicit StreamRecorder(QObject *parent = nullptr);
     ~StreamRecorder() override;
 
-    [[nodiscard]] bool recording() const
-    {
-        return m_reply != nullptr;
-    }
+    [[nodiscard]] bool recording() const;
     [[nodiscard]] QUrl url() const;
 
     // 'url' is what the player plays: a direct stream or the local relay, which keeps

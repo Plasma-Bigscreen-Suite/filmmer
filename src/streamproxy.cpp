@@ -187,8 +187,13 @@ private:
         while (progress) {
             progress = false;
 
+            // Passed through data waits in the reply while the player is behind, like
+            // buffered data waits in the buffer, so memory stays bounded either way.
+            const bool room =
+                m_passThrough ? m_socket->bytesToWrite() < s_maxPending : !m_buffer.full();
+
             if (m_reply && m_headerSent && succeeded(m_reply) && m_reply->bytesAvailable() > 0
-                && (m_passThrough || !m_buffer.full())) {
+                && room) {
                 const QByteArray data = m_reply->read(s_chunkSize);
                 m_replyBytes += data.size();
 
@@ -567,6 +572,13 @@ QUrl StreamProxy::resource(const QString &token, const Target &parent, const QUr
         target.url = upstream;
         target.finite = true;
         target.secretUrl = true;
+
+        // A playlist may list resources of another server, which never gets the login.
+        if (!NetworkAuth::sameOrigin(upstream, parent.url)) {
+            target.username.clear();
+            target.password.clear();
+        }
+
         resources.insert(key, target);
         order.append(key);
     }

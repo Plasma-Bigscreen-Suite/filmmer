@@ -164,6 +164,8 @@ private:
     void createSource(const SourceConfig &config, int position);
     // Deletes the source with this ID and forgets its state.
     void removeSource(const QString &id);
+    // Applies the guide settings and the stream profile.
+    void settingsSaved();
     void sourceSaved(const QString &id);
     void sourceRemoved(const QString &id);
     void sourcesReordered();
@@ -178,6 +180,7 @@ private:
     void playStream(const QString &uuid, const Source::StreamTarget &target);
     void setStatus(Status status, const QString &text);
     void setBusy(bool busy);
+    void recordingScheduled(qint64 eventId, const QString &dvrUuid);
     void setRecordingState(qint64 eventId, const QString &dvrUuid, const QString &dvrState);
 
     QList<SourceState> m_sources; // enabled sources, in the order of the settings

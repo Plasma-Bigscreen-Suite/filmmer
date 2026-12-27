@@ -375,7 +375,7 @@ void SourceSettings::move(const QString &id, int delta)
 
 void SourceSettings::updateNetworkAuth()
 {
-    QList<NetworkAuth::HostCredentials> credentials;
+    QList<NetworkAuth::OriginCredentials> credentials;
 
     for (const SourceConfig &config : std::as_const(m_sources)) {
         if (!config.enabled
@@ -386,7 +386,7 @@ void SourceSettings::updateNetworkAuth()
         const ServerConfig server = config.serverConfig();
 
         if (!server.username.isEmpty()) {
-            credentials.append({.host = server.baseUrl().host(),
+            credentials.append({.origin = server.baseUrl(),
                                 .username = server.username,
                                 .password = server.password});
         }

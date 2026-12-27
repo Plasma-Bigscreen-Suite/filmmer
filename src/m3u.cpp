@@ -92,6 +92,8 @@ M3u::Playlist M3u::parse(const QByteArray &data, const QUrl &source)
     QSet<QString> usedUuids;
     QStringList explicitIds;
     QStringList controlNames;
+    // Next number to try for each id that has duplicates.
+    QHash<QString, int> nextSuffix;
     std::optional<Entry> pending;
 
     const QString text = QString::fromUtf8(data);
@@ -159,9 +161,14 @@ M3u::Playlist M3u::parse(const QByteArray &data, const QUrl &source)
         explicitIds.append(tvgId);
         const QString base = !tvgId.isEmpty() ? tvgId : channel.name;
 
+        // Continue where the last duplicate of 'base' stopped: the ids taken only grow, so
+        // the result is the same as counting from 2, without quadratic time on many duplicates.
         channel.uuid = base;
-        for (int n = 2; usedUuids.contains(channel.uuid); ++n) {
-            channel.uuid = base + QLatin1Char('#') + QString::number(n);
+        int &n = nextSuffix[base];
+        n = std::max(n, 2);
+
+        while (usedUuids.contains(channel.uuid)) {
+            channel.uuid = base + QLatin1Char('#') + QString::number(n++);
         }
 
         usedUuids.insert(channel.uuid);

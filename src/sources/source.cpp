@@ -4,7 +4,14 @@
 
 #include "source.h"
 
+#include "streamproxy.h"
+
 #include <utility>
+
+bool Source::StreamTarget::playsDirectly() const
+{
+    return StreamProxy::isHls(url) && !needsRelay();
+}
 
 Source::Source(SourceConfig config, QObject *parent)
     : QObject(parent)

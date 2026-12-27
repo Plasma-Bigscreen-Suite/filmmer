@@ -37,13 +37,57 @@ private Q_SLOTS:
         server.backend = ServerConfig::Backend::M3u;
         server.playlistUrl = QStringLiteral("http://iptv.local/playlist.m3u");
         server.xmltvUrl = QStringLiteral("http://iptv.local/epg.xml");
+        server.username = QStringLiteral("me");
+        server.password = QStringLiteral("secret");
 
         const SourceConfig config = SourceConfig::fromServer(server);
         QCOMPARE(config.type, SourceConfig::M3u);
-        const ServerConfig back = config.serverConfig();
-        QCOMPARE(back.backend, ServerConfig::Backend::M3u);
-        QCOMPARE(back.playlistUrl, server.playlistUrl);
-        QCOMPARE(back.xmltvUrl, server.xmltvUrl);
+        QCOMPARE(config.name, QStringLiteral("M3U playlist"));
+        QCOMPARE(config.secret(QStringLiteral("password")), QStringLiteral("secret"));
+        QCOMPARE(config.serverConfig(), server);
+        QVERIFY(config.isValid());
+    }
+
+    void noPasswordIsNoSecret()
+    {
+        ServerConfig server;
+        server.host = QStringLiteral("tv.local");
+
+        const SourceConfig config = SourceConfig::fromServer(server);
+        QVERIFY(config.secrets.isEmpty());
+        QCOMPARE(config.serverConfig(), server);
+    }
+
+    void namesServerWithoutHost()
+    {
+        // Not valid, but "Test connection" builds a source from whatever was entered.
+        const SourceConfig config = SourceConfig::fromServer(ServerConfig());
+        QCOMPARE(config.type, SourceConfig::Tvheadend);
+        QCOMPARE(config.name, QStringLiteral("TVHeadend"));
+        QVERIFY(!config.isValid());
+    }
+
+    void unknownTypeIsInvalid()
+    {
+        ServerConfig server;
+        server.host = QStringLiteral("tv.local");
+
+        SourceConfig config = SourceConfig::fromServer(server);
+        QVERIFY(config.isValid());
+
+        config.type = QStringLiteral("satellite");
+        QVERIFY(!config.isValid());
+
+        config.type.clear();
+        QVERIFY(!config.isValid());
+    }
+
+    void invalidSettingsAreInvalid()
+    {
+        ServerConfig m3u;
+        m3u.backend = ServerConfig::Backend::M3u;
+        m3u.playlistUrl = QStringLiteral("not a url");
+        QVERIFY(!SourceConfig::fromServer(m3u).isValid());
     }
 
     void appliesValues()

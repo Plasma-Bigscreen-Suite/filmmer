@@ -8,6 +8,7 @@
 #include "channelmodel.h"
 #include "sources/channelid.h"
 #include "sources/sourcesettings.h"
+#include "sources/tvheadendsource.h"
 #include "streamproxy.h"
 #include "tvhapi.h"
 
@@ -21,6 +22,17 @@ constexpr int s_tickMs = 15 * 1000;
 // Automatic guide downloads are refreshed daily; manual reload remains available.
 constexpr int s_epgRefreshMs = 24 * 60 * 60 * 1000;
 constexpr int s_retryMs = 60 * 1000;
+
+// The stream profile is one setting for all TVHeadend servers; each source gets it with its own.
+SourceConfig withStreamProfile(SourceConfig config)
+{
+    if (config.type == SourceConfig::Tvheadend) {
+        config.fields.insert(TvheadendSource::StreamProfile,
+                             AppSettings::instance()->streamProfile());
+    }
+
+    return config;
+}
 }
 
 TvhBackend *TvhBackend::instance()
@@ -60,7 +72,7 @@ TvhBackend::TvhBackend(QObject *parent)
     connect(&m_retryTimer, &QTimer::timeout, this, &TvhBackend::refreshOffline);
 
     // Guide settings or the streaming profile changed.
-    connect(AppSettings::instance(), &AppSettings::saved, this, &TvhBackend::refresh);
+    connect(AppSettings::instance(), &AppSettings::saved, this, &TvhBackend::settingsSaved);
 
     const SourceSettings *settings = SourceSettings::instance();
     connect(settings, &SourceSettings::saved, this, &TvhBackend::sourceSaved);
@@ -146,7 +158,7 @@ void TvhBackend::createSource(const SourceConfig &config, int position)
         return;
     }
 
-    Source *source = Source::create(config, this);
+    Source *source = Source::create(withStreamProfile(config), this);
 
     if (!source) {
         qWarning() << "Unknown source type" << config.type;
@@ -239,11 +251,14 @@ void TvhBackend::createSource(const SourceConfig &config, int position)
                 Q_EMIT streamFailed(ChannelId::make(id, channelId), message);
             });
     connect(source,
-            &Source::recordingChanged,
+            &Source::recordingScheduled,
             this,
-            [this, index](qint64 eventId, const QString &dvrUuid, const QString &dvrState) {
-                setRecordingState(ChannelId::makeEvent(index, eventId), dvrUuid, dvrState);
+            [this, index](qint64 eventId, const QString &dvrUuid) {
+                recordingScheduled(ChannelId::makeEvent(index, eventId), dvrUuid);
             });
+    connect(source, &Source::recordingRemoved, this, [this, index](qint64 eventId) {
+        setRecordingState(ChannelId::makeEvent(index, eventId), {}, {});
+    });
     connect(source, &Source::notification, this, &TvhBackend::notification);
 }
 
@@ -283,6 +298,31 @@ void TvhBackend::removeSource(const QString &id)
 
     delete found->source;
     m_sources.erase(found);
+}
+
+void TvhBackend::settingsSaved()
+{
+    // The stream profile is part of a source's settings, so a changed one needs a new source.
+    for (const SourceConfig &config : SourceSettings::instance()->configs()) {
+        const SourceState *current = state(config.id);
+
+        if (!current || current->source->config() == withStreamProfile(config)) {
+            continue;
+        }
+
+        // What is on screen stays until the new source has loaded fresh data.
+        SourceState kept = *current;
+        const auto position = static_cast<int>(current - m_sources.constData());
+        removeSource(config.id);
+        createSource(config, position);
+
+        if (SourceState *created = state(config.id)) {
+            kept.source = created->source;
+            *created = kept;
+        }
+    }
+
+    refresh();
 }
 
 void TvhBackend::sourceSaved(const QString &id)
@@ -563,7 +603,8 @@ void TvhBackend::refreshOffline()
 
 void TvhBackend::testConnection(const QVariantMap &values)
 {
-    Source *source = Source::create(SourceSettings::instance()->draft(values), this);
+    Source *source =
+        Source::create(withStreamProfile(SourceSettings::instance()->draft(values)), this);
 
     if (!source) {
         Q_EMIT connectionTestFinished(false, tr("Unknown kind of source"));
@@ -653,16 +694,13 @@ void TvhBackend::explainStreamError(const QString &uuid)
 
 void TvhBackend::playStream(const QString &uuid, const Source::StreamTarget &target)
 {
-    // HLS is fetched segment by segment by the player, which already buffers it. One that needs
-    // a login or headers still goes through the relay, which sends them for the playlist.
-    if (StreamProxy::isHls(target.url) && !target.needsRelay()) {
+    if (target.playsDirectly()) {
         Q_EMIT streamReady(uuid, target.url);
 
         return;
     }
 
-    // Every other stream goes through the relay: it buffers, reconnects without the player
-    // noticing and keeps credentials out of the media URL.
+    // The relay also keeps credentials out of the media URL.
     const QUrl url = m_streamProxy->relay({.url = target.url,
                                            .username = target.username,
                                            .password = target.password,
@@ -712,6 +750,16 @@ void TvhBackend::cancelRecording(double eventId)
     own.start = config.providerTime(own.start);
     own.stop = config.providerTime(own.stop);
     stateOfChannel(event->channel)->source->cancelRecording(own);
+}
+
+void TvhBackend::recordingScheduled(qint64 eventId, const QString &dvrUuid)
+{
+    // Decided now that the server has answered, as the event may have started meanwhile.
+    const EpgEvent *event = m_store.byId(eventId);
+    const bool running = event && event->start <= QDateTime::currentSecsSinceEpoch();
+    setRecordingState(eventId,
+                      dvrUuid,
+                      running ? QStringLiteral("recording") : QStringLiteral("scheduled"));
 }
 
 void TvhBackend::setRecordingState(qint64 eventId, const QString &dvrUuid, const QString &dvrState)

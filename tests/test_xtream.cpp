@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
-#include "fakeserver.h"
+#include "fakehttpserver.h"
 #include "sources/headers.h"
 #include "sources/xtream.h"
 #include "sources/xtreamsource.h"
@@ -162,7 +162,7 @@ private Q_SLOTS:
 
     void loadsChannelsAndGuide()
     {
-        FakeServer server([](const FakeServer::Request &request) -> FakeServer::Reply {
+        FakeHttpServer server([](const FakeHttpServer::Request &request) -> FakeHttpServer::Reply {
             if (request.url.path() == QLatin1String("/xmltv.php")) {
                 return {.body = fixture(QStringLiteral("xmltv.xml")), .type = "application/xml"};
             }
@@ -218,7 +218,7 @@ private Q_SLOTS:
 
     void errorsKeepThePasswordToThemselves()
     {
-        FakeServer server([](const FakeServer::Request &) -> FakeServer::Reply {
+        FakeHttpServer server([](const FakeHttpServer::Request &) -> FakeHttpServer::Reply {
             return {.status = 503};
         });
 
@@ -239,7 +239,7 @@ private Q_SLOTS:
 
     void reportsWrongLogin()
     {
-        FakeServer server([](const FakeServer::Request &) -> FakeServer::Reply {
+        FakeHttpServer server([](const FakeHttpServer::Request &) -> FakeHttpServer::Reply {
             return {.body = R"({"user_info":{"auth":0}})"};
         });
 
@@ -262,7 +262,7 @@ private Q_SLOTS:
 
     void explainsAccountInUse()
     {
-        FakeServer server([](const FakeServer::Request &) -> FakeServer::Reply {
+        FakeHttpServer server([](const FakeHttpServer::Request &) -> FakeHttpServer::Reply {
             return {
                 .body =
                     R"({"user_info":{"auth":1,"status":"Active","max_connections":"1","active_cons":"1"}})"};

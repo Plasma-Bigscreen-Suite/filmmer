@@ -365,8 +365,9 @@ void Xmltv::parseInThread(QObject *context,
     QThread *worker = QThread::create([data, map, from, to, events, error]() {
         *events = parse(data, map, from, to, error.get());
     });
-    QObject::connect(worker, &QThread::finished, context, [worker, events, error, done]() {
-        worker->deleteLater();
+    // Deleted by itself, so it doesn't leak when 'context' is destroyed first.
+    QObject::connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    QObject::connect(worker, &QThread::finished, context, [events, error, done]() {
         done(*events, *error);
     });
     worker->start();

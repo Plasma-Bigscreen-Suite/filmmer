@@ -44,6 +44,11 @@ StreamRecorder::~StreamRecorder()
     stop();
 }
 
+bool StreamRecorder::recording() const
+{
+    return m_reply != nullptr;
+}
+
 QUrl StreamRecorder::url() const
 {
     if (!m_file.isOpen() || !m_server->isListening()) {

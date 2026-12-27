@@ -5,7 +5,6 @@
 
 #include "tvheadendsource.h"
 
-#include "appsettings.h"
 #include "tvhapi.h"
 
 #include <QDateTime>
@@ -13,6 +12,7 @@
 #include <QJsonObject>
 
 #include <algorithm>
+#include <utility>
 
 namespace
 {
@@ -201,7 +201,7 @@ void TvheadendSource::fetchEpgPage(int generation, int offset)
 QUrl TvheadendSource::streamUrl(const QString &channelId) const
 {
     QUrlQuery query;
-    query.addQueryItem(QStringLiteral("profile"), AppSettings::instance()->streamProfile());
+    query.addQueryItem(QStringLiteral("profile"), m_config.field(StreamProfile));
     QUrl url = m_server.url(QStringLiteral("stream/channel/") + channelId);
     url.setQuery(query);
 
@@ -253,13 +253,12 @@ void TvheadendSource::record(const EpgEvent &event)
 {
     const QString title = event.title;
     const qint64 id = event.id;
-    const bool running = event.start <= QDateTime::currentSecsSinceEpoch();
     QUrlQuery form;
     form.addQueryItem(QStringLiteral("event_id"), QString::number(id));
     form.addQueryItem(QStringLiteral("config_uuid"), QString());
     m_api->post(QStringLiteral("api/dvr/entry/create_by_event"),
                 form,
-                [this, id, title, running](const ApiResult &result) {
+                [this, id, title](const ApiResult &result) {
                     if (!result.ok) {
                         Q_EMIT notification(
                             tr("Could not schedule recording: %1").arg(result.error));
@@ -267,10 +266,7 @@ void TvheadendSource::record(const EpgEvent &event)
                         return;
                     }
 
-                    Q_EMIT recordingChanged(id,
-                                            firstUuid(result.json()),
-                                            running ? QStringLiteral("recording")
-                                                    : QStringLiteral("scheduled"));
+                    Q_EMIT recordingScheduled(id, firstUuid(result.json()));
                     Q_EMIT notification(tr("Recording scheduled: %1").arg(title));
                 });
 }
@@ -291,7 +287,7 @@ void TvheadendSource::cancelRecording(const EpgEvent &event)
             return;
         }
 
-        Q_EMIT recordingChanged(id, {}, {});
+        Q_EMIT recordingRemoved(id);
         Q_EMIT notification(running ? tr("Recording stopped: %1").arg(title)
                                     : tr("Recording cancelled: %1").arg(title));
     });

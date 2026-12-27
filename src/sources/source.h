@@ -47,6 +47,11 @@ public:
             return secretUrl || !username.isEmpty() || !headers.isEmpty()
                 || !url.userInfo().isEmpty();
         }
+
+        // HLS is fetched segment by segment by the player, which already buffers it, so it
+        // only goes through the relay when it needs credentials or headers. Every other stream
+        // is relayed: the relay buffers it and reconnects without the player noticing.
+        [[nodiscard]] bool playsDirectly() const;
     };
 
     // A new source of the type in 'config'; nullptr for an unknown type.
@@ -95,7 +100,9 @@ Q_SIGNALS:
     void guideFailed(const QString &message);
     void streamReady(const QString &channelId, const Source::StreamTarget &target);
     void streamFailed(const QString &channelId, const QString &message);
-    void recordingChanged(qint64 eventId, const QString &dvrUuid, const QString &dvrState);
+    // The server accepted a recording of the event, or removed it.
+    void recordingScheduled(qint64 eventId, const QString &dvrUuid);
+    void recordingRemoved(qint64 eventId);
     // Loading the channels failed; TvhBackend tries again later.
     void failed(const QString &message);
     void notification(const QString &message);
