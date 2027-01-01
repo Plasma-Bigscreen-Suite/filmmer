@@ -15,7 +15,8 @@ depends=(
   'bigscreen-ui'  # not in the Arch repositories yet, see bigscreen-ui/PKGBUILD
   'breeze'
   'breeze-icons'
-  'gcc-libs'
+  'libgcc'
+  'libstdc++'
   'glibc'
   'kirigami'
   'qqc2-desktop-style'

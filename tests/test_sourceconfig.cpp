@@ -4,6 +4,8 @@
 
 #include "sources/sourceconfig.h"
 
+#include "epgstore.h"
+
 #include <QTest>
 
 class SourceConfigTest : public QObject
@@ -86,6 +88,85 @@ private Q_SLOTS:
         m3u.backend = ServerConfig::Backend::M3u;
         m3u.playlistUrl = QStringLiteral("not a url");
         QVERIFY(!SourceConfig::fromServer(m3u).isValid());
+    }
+
+    void appliesValues()
+    {
+        SourceConfig config;
+        config.type = SourceConfig::Stalker;
+        config.apply({{QStringLiteral("name"), QStringLiteral(" Portal ")},
+                      {QStringLiteral("portal"), QStringLiteral(" http://portal.local/c/ ")},
+                      {QStringLiteral("mac"), QStringLiteral("00:1A:79:00:00:01")},
+                      {QStringLiteral("stbModel"), QStringLiteral("MAG254")},
+                      {QStringLiteral("enabled"), false}});
+
+        QCOMPARE(config.name, QStringLiteral("Portal"));
+        QCOMPARE(config.field(QStringLiteral("portal")), QStringLiteral("http://portal.local/c/"));
+        // The MAC address is a secret, never a plain field.
+        QCOMPARE(config.secret(QStringLiteral("mac")), QStringLiteral("00:1A:79:00:00:01"));
+        QVERIFY(!config.fields.contains(QStringLiteral("mac")));
+        QVERIFY(!config.enabled);
+        QVERIFY(config.isValid());
+
+        // An emptied secret is removed.
+        config.apply({{QStringLiteral("mac"), QString()}});
+        QVERIFY(!config.secrets.contains(QStringLiteral("mac")));
+        QVERIFY(!config.isValid());
+    }
+
+    void noPasswordWithoutUser()
+    {
+        SourceConfig config;
+        config.type = SourceConfig::Xtream;
+        config.apply({{QStringLiteral("server"), QStringLiteral("http://panel.local:8080")},
+                      {QStringLiteral("username"), QString()},
+                      {QStringLiteral("password"), QStringLiteral("x")}});
+
+        QVERIFY(config.secrets.isEmpty());
+    }
+
+    void shiftsOnlyTheConfiguredSource()
+    {
+        SourceConfig corrected;
+        corrected.apply({{QStringLiteral("guideOffsetMinutes"), -330}});
+        SourceConfig unchanged;
+        EpgEvent event;
+        event.id = 12;
+        event.channel = QStringLiteral("410");
+        event.start = 200000;
+        event.stop = 203600;
+        const QVector<EpgEvent> original{event};
+        const auto shifted = corrected.adjustedGuide(original);
+        QCOMPARE(shifted.first().start, 180200);
+        QCOMPARE(shifted.first().stop, 183800);
+        QCOMPARE(shifted.first().id, event.id);
+        QCOMPARE(shifted.first().channel, event.channel);
+        QCOMPARE(original.first().start, 200000);
+        QCOMPARE(unchanged.adjustedGuide(original).first().start, 200000);
+        // Rebuilding the displayed guide from cached provider events never compounds the shift.
+        QCOMPARE(corrected.adjustedGuide(original).first().start, shifted.first().start);
+        QCOMPARE(corrected.providerTime(shifted.first().start), event.start);
+    }
+
+    void boundsOffsetsAndFetchesTheInverseWindow()
+    {
+        SourceConfig config;
+        QCOMPARE(config.guideOffsetMinutes(), 0);
+        config.apply({{QStringLiteral("guideOffsetMinutes"), 90}});
+        QCOMPARE(config.providerTime(20000), 14600);
+        config.apply({{QStringLiteral("guideOffsetMinutes"), 99999}});
+        QCOMPARE(config.guideOffsetMinutes(), 1440);
+        config.apply({{QStringLiteral("guideOffsetMinutes"), -99999}});
+        QCOMPARE(config.guideOffsetMinutes(), -1440);
+        config.apply({{QStringLiteral("guideOffsetMinutes"), QStringLiteral("invalid")}});
+        QCOMPARE(config.guideOffsetMinutes(), 0);
+    }
+
+    void newIdsLookRight()
+    {
+        const QString id = SourceConfig::newId();
+        QVERIFY(id.startsWith(QLatin1String("src-")));
+        QCOMPARE(id.size(), 8);
     }
 };
 

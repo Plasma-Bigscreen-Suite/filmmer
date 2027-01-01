@@ -15,7 +15,8 @@ arch=('x86_64' 'aarch64')
 url='https://invent.kde.org/devinlin/bigscreen-ui'
 license=('LGPL-2.0-or-later')
 depends=(
-  'gcc-libs'
+  'libgcc'
+  'libstdc++'
   'glibc'
   'kirigami'
   'qt6-base'

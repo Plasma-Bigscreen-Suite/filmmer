@@ -81,53 +81,62 @@ void TvheadendSource::fetchChannels(int generation)
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("start"), QStringLiteral("0"));
     query.addQueryItem(QStringLiteral("limit"), QStringLiteral("100000"));
-    m_api->get(QStringLiteral("api/channel/grid"),
-               query,
-               [this, generation](const ApiResult &result) {
-                   if (generation != m_generation) {
-                       return;
-                   }
+    m_api->get(
+        QStringLiteral("api/channel/grid"),
+        query,
+        [this, generation](const ApiResult &result) {
+            if (generation != m_generation) {
+                return;
+            }
 
-                   if (!result.ok) {
-                       Q_EMIT failed(tr("Loading channels failed: %1").arg(result.error));
+            if (!result.ok) {
+                Q_EMIT failed(tr("Loading channels failed: %1").arg(result.error));
 
-                       return;
-                   }
+                return;
+            }
 
-                   QVector<Channel> channels;
+            QVector<Channel> channels;
 
-                   for (const auto &value : entriesOf(result.json())) {
-                       const QJsonObject object = value.toObject();
+            for (const auto &value : entriesOf(result.json())) {
+                const QJsonObject object = value.toObject();
 
-                       if (!object.value(QLatin1String("enabled")).toBool(true)) {
-                           continue;
-                       }
+                if (!object.value(QLatin1String("enabled")).toBool(true)) {
+                    continue;
+                }
 
-                       channels.append(Channel::fromJson(object));
-                   }
+                Channel channel = Channel::fromJson(object);
 
-                   std::ranges::stable_sort(channels, [](const Channel &a, const Channel &b) {
-                       // Unnumbered channels (0) go to the end, alphabetically.
-                       if ((a.number == 0) != (b.number == 0)) {
-                           return a.number != 0;
-                       }
+                // Icons are relative to the server ("imagecache/12").
+                if (!channel.icon.isEmpty() && !channel.icon.startsWith(QLatin1String("file://"))
+                    && !channel.icon.startsWith(QLatin1Char('/'))) {
+                    channel.icon = m_server.baseUrl().resolved(QUrl(channel.icon)).toString();
+                }
 
-                       if (a.number != b.number) {
-                           return a.number < b.number;
-                       }
+                channels.append(channel);
+            }
 
-                       return a.name.localeAwareCompare(b.name) < 0;
-                   });
+            std::ranges::stable_sort(channels, [](const Channel &a, const Channel &b) {
+                // Unnumbered channels (0) go to the end, alphabetically.
+                if ((a.number == 0) != (b.number == 0)) {
+                    return a.number != 0;
+                }
 
-                   Q_EMIT channelsReady(channels);
-                   m_incoming.clear();
-                   fetchEpgPage(generation, 0);
-               });
+                if (a.number != b.number) {
+                    return a.number < b.number;
+                }
+
+                return a.name.localeAwareCompare(b.name) < 0;
+            });
+
+            Q_EMIT channelsReady(channels);
+            m_incoming.clear();
+            fetchEpgPage(generation, 0);
+        });
 }
 
 void TvheadendSource::fetchEpgPage(int generation, int offset)
 {
-    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    const qint64 now = m_config.providerTime(QDateTime::currentSecsSinceEpoch());
     const qint64 end = now + (static_cast<qint64>(m_guideDays) * 24 * 3600);
     const QJsonArray filter{
         QJsonObject{{QStringLiteral("field"), QStringLiteral("stop")},
@@ -148,42 +157,45 @@ void TvheadendSource::fetchEpgPage(int generation, int offset)
     form.addQueryItem(QStringLiteral("filter"),
                       QString::fromUtf8(QJsonDocument(filter).toJson(QJsonDocument::Compact)));
 
-    m_api->post(QStringLiteral("api/epg/events/grid"),
-                form,
-                [this, generation, offset, now, end](const ApiResult &result) {
-                    if (generation != m_generation) {
-                        return;
-                    }
+    const QString cacheTag =
+        QStringLiteral("%1:%2:%3").arg(offset).arg(m_guideDays).arg(m_config.guideOffsetMinutes());
+    m_api->postGuide(
+        QStringLiteral("api/epg/events/grid"),
+        form,
+        cacheTag,
+        [this, generation, offset, now, end](const ApiResult &result) {
+            if (generation != m_generation) {
+                return;
+            }
 
-                    if (!result.ok) {
-                        Q_EMIT guideFailed(tr("Loading the TV guide failed: %1").arg(result.error));
+            if (!result.ok) {
+                Q_EMIT guideFailed(tr("Loading the TV guide failed: %1").arg(result.error));
 
-                        return;
-                    }
+                return;
+            }
 
-                    const QJsonDocument document = result.json();
-                    const QJsonArray entries = entriesOf(document);
+            const QJsonDocument document = result.json();
+            const QJsonArray entries = entriesOf(document);
 
-                    for (const auto &value : entries) {
-                        EpgEvent event = EpgEvent::fromJson(value.toObject());
-                        // Filter client side as well in case the server ignored the filter.
-                        if (event.stop > now && event.start < end) {
-                            m_incoming.append(std::move(event));
-                        }
-                    }
+            for (const auto &value : entries) {
+                EpgEvent event = EpgEvent::fromJson(value.toObject());
+                // Filter client side as well in case the server ignored the filter.
+                if (event.stop > now && event.start < end) {
+                    m_incoming.append(std::move(event));
+                }
+            }
 
-                    const int total =
-                        document.object().value(QLatin1String("totalCount")).toInt(-1);
-                    const int fetched = offset + static_cast<int>(entries.size());
-                    const bool more = entries.size() == s_epgPageSize
-                        && (total < 0 || fetched < total) && fetched < s_maxEpgEvents;
+            const int total = document.object().value(QLatin1String("totalCount")).toInt(-1);
+            const int fetched = offset + static_cast<int>(entries.size());
+            const bool more = entries.size() == s_epgPageSize && (total < 0 || fetched < total)
+                && fetched < s_maxEpgEvents;
 
-                    if (more) {
-                        fetchEpgPage(generation, fetched);
-                    } else {
-                        Q_EMIT guideReady(std::exchange(m_incoming, {}));
-                    }
-                });
+            if (more) {
+                fetchEpgPage(generation, fetched);
+            } else {
+                Q_EMIT guideReady(std::exchange(m_incoming, {}));
+            }
+        });
 }
 
 QUrl TvheadendSource::streamUrl(const QString &channelId) const

@@ -14,6 +14,12 @@ theming and uses Breeze Dark by default.
 * TVHeadend or M3U + XMLTV as the source
 * Navigation with TV remote buttons
 
+## Bigscreen Bridge
+
+The local control endpoint supports acknowledged channel selection, paginated
+browsing, EPG and playback controls without exposing provider credentials. See
+[the interface and build guide](docs/bigscreen-bridge.md).
+
 ## Screenshots
 
 **Watching**: the info bar shows the channel, the current programme with its
@@ -29,7 +35,7 @@ that is playing shows through behind the menus.
 ![Live TV page with the channel list and programme details](img/live-tv.png)
 
 **Settings**: the source (TVHeadend or M3U + XMLTV), server address,
-credentials (the password is stored in the wallet), playback options, days of
+credentials, playback options, days of
 guide data and color scheme, next to the connection status.
 
 ![Settings page](img/settings.png)
@@ -130,6 +136,24 @@ Under *Settings → Source* choose **M3U + XMLTV** and enter the playlist
 address, e.g. `http://<host>:9191/output/m3u` for Dispatcharr. The guide address
 can stay empty if the playlist names it in its header. Recordings and streaming
 profiles need TVHeadend.
+
+## Guide timezone
+
+Under *Settings → Guide timezone*, **Automatic** uses the TV's timezone. Choose
+another region to override it. The choice is saved and applies to guide times,
+day labels and Stalker guide requests, including daylight saving changes.
+
+Each source also has a *Guide offset (minutes)* setting under *Settings → Sources*.
+Positive values move its listings later; negative values move them earlier. The
+default is zero. Enter a whole number between -1440 and 1440, or use Left/Right
+to adjust it in 15-minute steps, then choose *Save & connect*. This correction
+shifts all listings from that source, independently of the display timezone.
+
+Guide downloads are cached on disk for 24 hours and reused after restarting.
+Stalker daily pages are fetched once per channel, date and page during that
+period; newly browsed channels or dates are filled on demand. Automatic guide
+refresh runs daily. *Reload channels & guide* and *Clear guide cache* let you
+request fresh data sooner. Guide offset edits reuse downloaded data when the required provider interval is cached.
 
 ## Remote control
 

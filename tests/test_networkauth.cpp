@@ -11,20 +11,20 @@
 #include <QNetworkRequest>
 #include <QTest>
 
-// Checks which HTTP origins may receive the active server's credentials.
+// Checks which HTTP origins may receive the sources' credentials.
 class NetworkAuthTest : public QObject
 {
     Q_OBJECT
 
 private Q_SLOTS:
-    void activeCredentialsStayOnTheirOrigin_data()
+    void sourceCredentialsStayOnTheirOrigin_data()
     {
         QTest::addColumn<bool>("sameOrigin");
         QTest::newRow("configured origin") << true;
         QTest::newRow("another port") << false;
     }
 
-    void activeCredentialsStayOnTheirOrigin()
+    void sourceCredentialsStayOnTheirOrigin()
     {
         QFETCH(bool, sameOrigin);
 
@@ -41,12 +41,9 @@ private Q_SLOTS:
                 "realm=\"test\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             socket->disconnectFromHost();
         });
-        ServerConfig config;
-        config.host = QStringLiteral("127.0.0.1");
-        config.port = sameOrigin ? challenged.port() : configured.port();
-        config.username = QStringLiteral("test-user");
-        config.password = QStringLiteral("test-password");
-        NetworkAuth::setActiveServer(config);
+        NetworkAuth::setCredentials({{.origin = sameOrigin ? challenged.url() : configured.url(),
+                                      .username = QStringLiteral("test-user"),
+                                      .password = QStringLiteral("test-password")}});
         QNetworkAccessManager network;
         NetworkAuth::install(&network);
         QNetworkReply *reply = network.get(QNetworkRequest(challenged.url()));
@@ -64,7 +61,7 @@ private Q_SLOTS:
 
         QCOMPARE(sentCredentials, sameOrigin);
         reply->deleteLater();
-        NetworkAuth::setActiveServer({});
+        NetworkAuth::setCredentials({});
     }
 
     void explicitCredentialsStayOnTheirOriginAfterRedirect()

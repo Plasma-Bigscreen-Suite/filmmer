@@ -7,10 +7,12 @@
 #include "fakeserver.h"
 
 #include <QDateTime>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <functional>
@@ -189,7 +191,16 @@ class TvheadendSourceTest : public QObject
 {
     Q_OBJECT
 
+    // Guide downloads are cached on disk; keep them out of the user's data.
+    QTemporaryDir m_cacheDirectory;
+
 private Q_SLOTS:
+    void initTestCase()
+    {
+        QVERIFY(m_cacheDirectory.isValid());
+        qputenv("XDG_DATA_HOME", QFile::encodeName(m_cacheDirectory.path()));
+    }
+
     static void sortsAndFiltersChannels()
     {
         Server server({channel(QStringLiteral("z"), 0, QStringLiteral("Zebra")),

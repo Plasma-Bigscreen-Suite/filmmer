@@ -8,15 +8,18 @@
 #define SOURCE_H
 
 #include "epgstore.h"
+#include "headers.h"
 #include "sourceconfig.h"
 
+#include <QList>
 #include <QObject>
+#include <QPair>
 #include <QUrl>
 #include <QVector>
 
-// One source of channels and guide data: a TVHeadend server or an M3U
-// playlist. TvhBackend creates the source of the configured type, asks it for
-// channels, the guide and streams, and keeps what it reports in its cache.
+// One source of channels and guide data: a TVHeadend server, an M3U playlist,
+// an Xtream Codes account or a Stalker portal. Channel and event IDs a source
+// reports are its own; TvhBackend keeps the sources apart.
 class Source : public QObject
 {
     Q_OBJECT
@@ -26,22 +29,28 @@ public:
         bool record = false;
     };
 
-    // Where to fetch a stream from. TvhBackend relays it when it needs a login, so the
-    // media player never sees the credentials.
+    using Headers = ::Headers;
+
+    // Where to fetch a stream from. TvhBackend relays it when it needs credentials or
+    // headers, so the media player never sees them.
     struct StreamTarget {
         QUrl url;
         QString username;
         QString password;
+        Headers headers;
+        // The URL itself holds a secret (Xtream puts the password in the path).
+        bool secretUrl = false;
 
         // Must go through the relay even when it is HLS, which the player could fetch itself.
         [[nodiscard]] bool needsRelay() const
         {
-            return !username.isEmpty() || !url.userInfo().isEmpty();
+            return secretUrl || !username.isEmpty() || !headers.isEmpty()
+                || !url.userInfo().isEmpty();
         }
 
         // HLS is fetched segment by segment by the player, which already buffers it, so it
-        // only goes through the relay when it needs a login. Every other stream is relayed:
-        // the relay buffers it and reconnects without the player noticing.
+        // only goes through the relay when it needs credentials or headers. Every other stream
+        // is relayed: the relay buffers it and reconnects without the player noticing.
         [[nodiscard]] bool playsDirectly() const;
     };
 
@@ -55,6 +64,11 @@ public:
         return m_config;
     }
 
+    [[nodiscard]] QString id() const
+    {
+        return m_config.id;
+    }
+
     [[nodiscard]] virtual Capabilities capabilities() const
     {
         return {};
@@ -62,16 +76,22 @@ public:
     // Changes when the cached channels and guide of this source become invalid.
     [[nodiscard]] virtual QString identity() const = 0;
 
+    // Uses the selected guide timezone for provider requests; empty follows the TV.
+    virtual void setGuideTimeZone(const QString &id);
     // Channels from the cache, before the first refresh() reports fresh ones.
     virtual void restoreChannels(const QVector<Channel> &channels);
     // Logs in, then reports the channels and the guide of the next 'guideDays' days.
     virtual void refresh(int guideDays) = 0;
+    // Fetches guide data on demand when a source cannot provide one bulk guide.
+    virtual void requestGuide(const QString &channelId, qint64 from, qint64 to);
     virtual void requestStream(const QString &channelId) = 0;
     // Checks the settings without changing anything; emits testFinished().
     virtual void test() = 0;
     // Only called with capabilities().record.
     virtual void record(const EpgEvent &event);
     virtual void cancelRecording(const EpgEvent &event);
+    // Playing a channel failed for good; a source that can tell why emits streamFailed().
+    virtual void explainStreamError(const QString &channelId);
 
 Q_SIGNALS:
     void serverInfo(const QString &name, const QString &version);

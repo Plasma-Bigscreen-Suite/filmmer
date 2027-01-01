@@ -39,7 +39,6 @@ public:
     // 'url' is what the player plays: a direct stream or the local relay, which keeps
     // credentials out of it.
     Q_INVOKABLE void start(const QUrl &url, const QString &channelName);
-
     // Stops recording and deletes the file.
     Q_INVOKABLE void stop();
 

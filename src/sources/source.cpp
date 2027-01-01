@@ -4,28 +4,13 @@
 
 #include "source.h"
 
-#include "m3usource.h"
 #include "streamproxy.h"
-#include "tvheadendsource.h"
 
 #include <utility>
 
 bool Source::StreamTarget::playsDirectly() const
 {
     return StreamProxy::isHls(url) && !needsRelay();
-}
-
-Source *Source::create(const SourceConfig &config, QObject *parent)
-{
-    if (config.type == SourceConfig::Tvheadend) {
-        return new TvheadendSource(config, parent);
-    }
-
-    if (config.type == SourceConfig::M3u) {
-        return new M3uSource(config, parent);
-    }
-
-    return nullptr;
 }
 
 Source::Source(SourceConfig config, QObject *parent)
@@ -43,5 +28,17 @@ void Source::record(const EpgEvent &)
 }
 
 void Source::cancelRecording(const EpgEvent &)
+{
+}
+
+void Source::explainStreamError(const QString &)
+{
+}
+
+void Source::requestGuide(const QString &, qint64, qint64)
+{
+}
+
+void Source::setGuideTimeZone(const QString &)
 {
 }

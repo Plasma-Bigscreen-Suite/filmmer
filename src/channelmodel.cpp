@@ -35,6 +35,7 @@ QHash<int, QByteArray> ChannelModel::roleNames() const
         {NowRecordingRole, "nowRecording"},
         {NextTitleRole, "nextTitle"},
         {NextStartRole, "nextStart"},
+        {NextStopRole, "nextStop"},
     };
 
     return roles;
@@ -90,6 +91,8 @@ QVariant ChannelModel::data(const QModelIndex &index, int role) const
         return nowNext.next ? nowNext.next->title : QString();
     case NextStartRole:
         return nowNext.next ? static_cast<double>(nowNext.next->start) * 1000.0 : 0.0;
+    case NextStopRole:
+        return nowNext.next ? static_cast<double>(nowNext.next->stop) * 1000.0 : 0.0;
     default:
         return {};
     }
@@ -112,19 +115,6 @@ void ChannelModel::setChannels(const QVector<Channel> &channels)
 
     if (countChange) {
         Q_EMIT countChanged();
-    }
-}
-
-void ChannelModel::setBaseUrl(const QUrl &url)
-{
-    if (url == m_baseUrl) {
-        return;
-    }
-
-    m_baseUrl = url;
-
-    if (!m_channels.isEmpty()) {
-        Q_EMIT dataChanged(index(0), index(rowCount() - 1), {IconUrlRole});
     }
 }
 
@@ -206,7 +196,8 @@ QUrl ChannelModel::iconUrl(int row) const
     }
 
     const QString icon = m_channels.at(row).icon;
-    if (icon.isEmpty() || m_baseUrl.isEmpty()) {
+
+    if (icon.isEmpty()) {
         return {};
     }
 
@@ -215,5 +206,8 @@ QUrl ChannelModel::iconUrl(int row) const
         return {};
     }
 
-    return m_baseUrl.resolved(QUrl(icon));
+    // Sources report absolute addresses; there is nothing to resolve others against.
+    const QUrl url(icon);
+
+    return url.isRelative() ? QUrl() : url;
 }

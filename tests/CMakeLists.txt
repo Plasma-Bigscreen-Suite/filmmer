@@ -26,19 +26,20 @@ flimmer_add_test(
 )
 
 flimmer_add_test(
+    test_m3u
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/m3u.cpp
+        ${PROJECT_SOURCE_DIR}/src/channelidentity.cpp
+        ${PROJECT_SOURCE_DIR}/src/epgstore.cpp
+    LIBRARIES Qt6::Core
+)
+
+flimmer_add_test(
     test_networkauth
     SOURCES
         ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
         ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
     LIBRARIES Qt6::Core Qt6::Network
-)
-
-flimmer_add_test(
-    test_m3u
-    SOURCES
-        ${PROJECT_SOURCE_DIR}/src/m3u.cpp
-        ${PROJECT_SOURCE_DIR}/src/epgstore.cpp
-    LIBRARIES Qt6::Core
 )
 
 flimmer_add_test(
@@ -108,30 +109,128 @@ flimmer_add_test(
     LIBRARIES Qt6::Core
 )
 
+flimmer_add_test(
+    test_channelid
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/sources/channelid.cpp
+    LIBRARIES Qt6::Core
+)
+
+flimmer_add_test(
+    test_sourcesettings
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/sources/sourcesettings.h
+        ${PROJECT_SOURCE_DIR}/src/sources/sourcesettings.cpp
+        ${PROJECT_SOURCE_DIR}/src/sources/secretstore.h
+        ${PROJECT_SOURCE_DIR}/src/sources/secretstore.cpp
+        ${PROJECT_SOURCE_DIR}/src/sources/sourceconfig.cpp
+        ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
+        ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
+    LIBRARIES Qt6::Core Qt6::Network Qt6::Qml Qt6Keychain::Qt6Keychain
+)
+
 # The sources and what they use; Source::create() needs all of them.
 set(flimmer_source_files
     ${PROJECT_SOURCE_DIR}/src/sources/source.h
     ${PROJECT_SOURCE_DIR}/src/sources/source.cpp
+    ${PROJECT_SOURCE_DIR}/src/sources/sourcefactory.cpp
     ${PROJECT_SOURCE_DIR}/src/sources/sourceconfig.cpp
+    ${PROJECT_SOURCE_DIR}/src/sources/headers.cpp
     ${PROJECT_SOURCE_DIR}/src/sources/tvheadendsource.h
     ${PROJECT_SOURCE_DIR}/src/sources/tvheadendsource.cpp
     ${PROJECT_SOURCE_DIR}/src/sources/m3usource.h
     ${PROJECT_SOURCE_DIR}/src/sources/m3usource.cpp
+    ${PROJECT_SOURCE_DIR}/src/sources/xtream.cpp
+    ${PROJECT_SOURCE_DIR}/src/sources/xtreamsource.h
+    ${PROJECT_SOURCE_DIR}/src/sources/xtreamsource.cpp
+    ${PROJECT_SOURCE_DIR}/src/sources/stalker.cpp
+    ${PROJECT_SOURCE_DIR}/src/sources/stalkersource.h
+    ${PROJECT_SOURCE_DIR}/src/sources/stalkersource.cpp
     ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
     ${PROJECT_SOURCE_DIR}/src/tvhapi.h
     ${PROJECT_SOURCE_DIR}/src/tvhapi.cpp
+    ${PROJECT_SOURCE_DIR}/src/guidecache.cpp
+    ${PROJECT_SOURCE_DIR}/src/guidetimezone.cpp
     ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
     ${PROJECT_SOURCE_DIR}/src/epgstore.cpp
     ${PROJECT_SOURCE_DIR}/src/m3u.cpp
+    ${PROJECT_SOURCE_DIR}/src/channelidentity.cpp
     ${PROJECT_SOURCE_DIR}/src/xmltv.cpp
     ${PROJECT_SOURCE_DIR}/src/streamproxy.cpp
     ${PROJECT_SOURCE_DIR}/src/streambuffer.cpp
 )
 
-foreach(test test_source test_tvheadendsource test_m3usource)
+foreach(
+    test
+    test_source
+    test_tvheadendsource
+    test_m3usource
+    test_xtream
+    test_stalker
+)
     flimmer_add_test(
         ${test}
         SOURCES ${flimmer_source_files}
         LIBRARIES Qt6::Core Qt6::Network
     )
+    target_compile_definitions(
+        ${test}
+        PRIVATE FLIMMER_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    )
 endforeach()
+
+flimmer_add_test(
+    test_guidetimezone
+    SOURCES ${PROJECT_SOURCE_DIR}/src/guidetimezone.cpp
+    LIBRARIES Qt6::Core
+)
+
+flimmer_add_test(
+    test_appsettings
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/appsettings.h
+        ${PROJECT_SOURCE_DIR}/src/appsettings.cpp
+        ${PROJECT_SOURCE_DIR}/src/colorschemes.cpp
+        ${PROJECT_SOURCE_DIR}/src/guidetimezone.cpp
+        ${PROJECT_SOURCE_DIR}/src/streambuffer.cpp
+        ${PROJECT_SOURCE_DIR}/src/sources/sourcesettings.h
+        ${PROJECT_SOURCE_DIR}/src/sources/sourcesettings.cpp
+        ${PROJECT_SOURCE_DIR}/src/sources/secretstore.h
+        ${PROJECT_SOURCE_DIR}/src/sources/secretstore.cpp
+        ${PROJECT_SOURCE_DIR}/src/sources/sourceconfig.cpp
+        ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
+        ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
+    LIBRARIES Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6Keychain::Qt6Keychain
+)
+
+flimmer_add_test(
+    test_guidecache
+    SOURCES ${PROJECT_SOURCE_DIR}/src/guidecache.cpp
+    LIBRARIES Qt6::Core
+)
+
+flimmer_add_test(
+    test_tvhapicache
+    SOURCES
+        fakehttpserver.h
+        ${PROJECT_SOURCE_DIR}/src/tvhapi.cpp
+        ${PROJECT_SOURCE_DIR}/src/guidecache.cpp
+        ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
+        ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
+    LIBRARIES Qt6::Core Qt6::Network
+)
+
+flimmer_add_test(
+    test_channelidentity
+    SOURCES ${PROJECT_SOURCE_DIR}/src/channelidentity.cpp
+    LIBRARIES Qt6::Core
+)
+
+flimmer_add_test(
+    test_bridgecontrol
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/bridgecontrol.cpp
+        ${PROJECT_SOURCE_DIR}/src/channelmodel.cpp
+        ${PROJECT_SOURCE_DIR}/src/epgstore.cpp
+    LIBRARIES Qt6::Core Qt6::Qml
+)

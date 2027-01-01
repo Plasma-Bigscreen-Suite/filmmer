@@ -17,8 +17,11 @@ M3uSource::M3uSource(const SourceConfig &config, QObject *parent)
     : Source(config, parent)
     , m_api(new TvhApi(this))
     , m_server(config.serverConfig())
+    , m_headers(HttpHeaders::parse(config.field(QStringLiteral("userAgent")),
+                                   config.field(QStringLiteral("headers"))))
 {
     m_api->setServer(m_server);
+    m_api->setHeaders(m_headers);
 }
 
 QString M3uSource::identity() const
@@ -82,7 +85,7 @@ void M3uSource::refresh(int guideDays)
 
 void M3uSource::fetchGuide(int generation, const QUrl &url, const Xmltv::ChannelMap &map)
 {
-    m_api->get(url, [this, generation, map](const ApiResult &result) {
+    m_api->getGuide(url, [this, generation, map](const ApiResult &result) {
         if (generation != m_generation) {
             return;
         }
@@ -93,7 +96,7 @@ void M3uSource::fetchGuide(int generation, const QUrl &url, const Xmltv::Channel
             return;
         }
 
-        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        const qint64 now = m_config.providerTime(QDateTime::currentSecsSinceEpoch());
         const qint64 end = now + (static_cast<qint64>(m_guideDays) * 24 * 3600);
 
         // Guides of large playlists are tens of megabytes; keep the UI responsive.
@@ -134,14 +137,16 @@ void M3uSource::requestStream(const QString &channelId)
     // the local relay.
     if (!m_server.username.isEmpty() && url.userName().isEmpty()
         && NetworkAuth::sameOrigin(url, m_server.baseUrl())) {
-        Q_EMIT streamReady(
-            channelId,
-            {.url = url, .username = m_server.username, .password = m_server.password});
+        Q_EMIT streamReady(channelId,
+                           {.url = url,
+                            .username = m_server.username,
+                            .password = m_server.password,
+                            .headers = m_headers});
 
         return;
     }
 
-    Q_EMIT streamReady(channelId, {.url = url});
+    Q_EMIT streamReady(channelId, {.url = url, .headers = m_headers});
 }
 
 void M3uSource::test()

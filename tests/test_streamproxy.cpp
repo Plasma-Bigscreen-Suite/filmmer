@@ -89,6 +89,41 @@ void ok(QTcpSocket *socket, const QByteArray &type = "video/mp2t", qint64 length
         + "\r\nConnection: close\r\n\r\n");
 }
 
+// Asks for a login unless the request has one.
+bool loggedIn(QTcpSocket *socket, const QByteArray &request)
+{
+    if (!FakeServer::header(request, "Authorization").isEmpty()) {
+        return true;
+    }
+
+    socket->write(
+        "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic "
+        "realm=\"x\"\r\nContent-Length: 0\r\n\r\n");
+
+    return false;
+}
+
+// Answers with a playlist of one resource.
+void playlistOf(QTcpSocket *socket, const QByteArray &resource)
+{
+    const QByteArray playlist = "#EXTM3U\n#EXTINF:6,\n" + resource;
+    ok(socket, "application/vnd.apple.mpegurl", playlist.size());
+    socket->write(playlist);
+    socket->disconnectFromHost();
+}
+
+// The local address the relay gave the one resource of the playlist at 'url'.
+QUrl resourceOf(const QUrl &url)
+{
+    Player player(url);
+
+    if (!player.waitClosed()) {
+        return {};
+    }
+
+    return QUrl(QString::fromUtf8(player.body().split('\n').last()));
+}
+
 StreamProxy::Timing fast()
 {
     StreamProxy::Timing timing;
@@ -240,58 +275,174 @@ private Q_SLOTS:
         QVERIFY(player.head().contains("Location: " + server.url().toEncoded()));
     }
 
-    // A playlist that needs a login reaches the player unchanged, also when it is larger than
-    // what the relay hands to the player's connection at once.
-    void passThroughDeliversEverything()
+    void secretHlsAddressIsNotHandedOut()
     {
-        QByteArray playlist = "#EXTM3U\n";
-
-        while (playlist.size() < 3 * 1024 * 1024) {
-            playlist += "#EXTINF:6,\nhttp://cdn.example/segment.ts\n";
-        }
-
-        FakeServer server([&](QTcpSocket *socket, const QByteArray &request, int) {
-            if (FakeServer::header(request, "Authorization").isEmpty()) {
-                socket->write(
-                    "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic "
-                    "realm=\"x\"\r\nContent-Length: 0\r\n\r\n");
-
-                return;
-            }
-
+        const QByteArray playlist = "#EXTM3U\n#EXT-X-VERSION:3\n";
+        FakeServer server([&](QTcpSocket *socket, const QByteArray &, int) {
             ok(socket, "application/vnd.apple.mpegurl", playlist.size());
             socket->write(playlist);
             socket->disconnectFromHost();
         });
         StreamProxy proxy;
-        Player player(
-            proxy.relay(server.url(), QStringLiteral("user"), QStringLiteral("secret"), 0));
+        Player player(proxy.relay(
+            {.url = server.url(QStringLiteral("/live/user/secret/1.m3u8")), .secretUrl = true}));
 
         QVERIFY(player.waitClosed());
+        // Relayed instead of redirected, so the player never sees the address.
         QVERIFY(player.head().startsWith("HTTP/1.1 200"));
+        QVERIFY(!player.response.contains("secret"));
         QCOMPARE(player.body(), playlist);
     }
 
-    // A playlist that needs a login is passed through unbuffered. A player that stops reading
-    // (paused) must not make the relay hold everything the server sends in memory.
-    void passThroughWaitsForSlowPlayer()
+    void relaysNestedHlsResources()
     {
-        constexpr qint64 s_sent = static_cast<qint64>(48 * 1024 * 1024);
-        FakeServer server([](QTcpSocket *socket, const QByteArray &request, int) {
-            if (FakeServer::header(request, "Authorization").isEmpty()) {
-                socket->write(
-                    "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic "
-                    "realm=\"x\"\r\nContent-Length: 0\r\n\r\n");
+        const QByteArray segment = packets(4);
+        const QByteArray key("\0\1\2\3", 4);
+        FakeServer server([&](QTcpSocket *socket, const QByteArray &request, int) {
+            if (!request.contains("Cookie: box=private")) {
+                socket->write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
+                socket->disconnectFromHost();
 
                 return;
             }
 
-            ok(socket, "application/vnd.apple.mpegurl");
+            QByteArray data;
+            QByteArray type = "application/vnd.apple.mpegurl";
+
+            if (request.startsWith("GET /live/master.m3u8 ")) {
+                data = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\nchild/list.m3u8\n";
+            } else if (request.startsWith("GET /live/child/list.m3u8 ")) {
+                data =
+                    "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"../secret.key\"\n"
+                    "#EXTINF:5,\npart.ts?token=private\n";
+            } else if (request.startsWith("GET /live/secret.key ")) {
+                data = key;
+                type = "application/octet-stream";
+            } else {
+                data = segment;
+                type = "video/mp2t";
+            }
+
+            ok(socket, type, data.size());
+            socket->write(data);
+            socket->disconnectFromHost();
+        });
+        StreamProxy proxy;
+        const QUrl url = proxy.relay({.url = server.url(QStringLiteral("/live/master.m3u8")),
+                                      .headers = {{"Cookie", "box=private"}}});
+        Player master(url);
+        QVERIFY(master.waitClosed());
+        const QUrl child(QString::fromUtf8(master.body().split('\n').at(2)));
+        QCOMPARE(child.host(), QStringLiteral("127.0.0.1"));
+        QVERIFY(child.path().endsWith(QLatin1String(".m3u8")));
+
+        Player playlist(child);
+        QVERIFY(playlist.waitClosed());
+        QVERIFY(!playlist.body().contains("private"));
+        const QByteArray keyLine = playlist.body().split('\n').at(1);
+        const QUrl keyUrl(QString::fromUtf8(keyLine.split('"').at(1)));
+        Player keyPlayer(keyUrl);
+        QVERIFY(keyPlayer.waitClosed());
+        QCOMPARE(keyPlayer.body(), key);
+
+        const QUrl part(QString::fromUtf8(playlist.body().split('\n').at(3)));
+        Player partPlayer(part);
+        QVERIFY(partPlayer.waitClosed());
+        QCOMPARE(partPlayer.body(), segment);
+        QVERIFY(server.requests().last().startsWith("GET /live/child/part.ts?token=private "));
+
+        // Reloading the master still works after requesting its resources.
+        Player reload(url);
+        QVERIFY(reload.waitClosed());
+        QCOMPARE(reload.body(), master.body());
+    }
+
+    // A segment of a playlist that needs a login reaches the player unchanged, also when it is
+    // larger than what the relay hands to the player's connection at once.
+    void passThroughDeliversEverything()
+    {
+        const QByteArray segment = packets(3 * 1024 * 1024 / s_packetSize);
+        FakeServer server([&](QTcpSocket *socket, const QByteArray &request, int) {
+            if (!loggedIn(socket, request)) {
+                return;
+            }
+
+            if (FakeServer::path(request) == QLatin1String("/list.m3u8")) {
+                playlistOf(socket, "part.ts");
+
+                return;
+            }
+
+            ok(socket, "video/mp2t", segment.size());
+            socket->write(segment);
+            socket->disconnectFromHost();
+        });
+        StreamProxy proxy;
+        const QUrl url = resourceOf(proxy.relay(server.url(QStringLiteral("/list.m3u8")),
+                                                QStringLiteral("user"),
+                                                QStringLiteral("secret"),
+                                                0));
+        QCOMPARE(url.host(), QStringLiteral("127.0.0.1"));
+        Player player(url);
+
+        QVERIFY(player.waitClosed());
+        QVERIFY(player.head().startsWith("HTTP/1.1 200"));
+        QCOMPARE(player.body(), segment);
+    }
+
+    // A playlist may list resources of another server; they never get the playlist's login.
+    void resourceOnAnotherOriginGetsNoLogin()
+    {
+        FakeServer other([](QTcpSocket *socket, const QByteArray &request, int) {
+            if (loggedIn(socket, request)) {
+                FakeServer::reply(socket, "leaked", "video/mp2t");
+            }
+        });
+        FakeServer server([&](QTcpSocket *socket, const QByteArray &request, int) {
+            if (loggedIn(socket, request)) {
+                playlistOf(socket, other.url(QStringLiteral("/part.ts")).toEncoded());
+            }
+        });
+        StreamProxy proxy;
+        Player player(resourceOf(proxy.relay(server.url(QStringLiteral("/list.m3u8")),
+                                             QStringLiteral("user"),
+                                             QStringLiteral("secret"),
+                                             0)));
+
+        QVERIFY(player.waitClosed());
+        QVERIFY(player.head().startsWith("HTTP/1.1 401"));
+        QVERIFY(!other.requests().isEmpty());
+
+        for (const QByteArray &request : other.requests()) {
+            QVERIFY(FakeServer::header(request, "Authorization").isEmpty());
+        }
+    }
+
+    // Segments are passed through unbuffered. A player that stops reading (paused) must not
+    // make the relay hold everything the server sends in memory.
+    void passThroughWaitsForSlowPlayer()
+    {
+        constexpr qint64 s_sent = static_cast<qint64>(48 * 1024 * 1024);
+        FakeServer server([](QTcpSocket *socket, const QByteArray &request, int) {
+            if (!loggedIn(socket, request)) {
+                return;
+            }
+
+            if (FakeServer::path(request) == QLatin1String("/list.m3u8")) {
+                playlistOf(socket, "part.ts");
+
+                return;
+            }
+
+            ok(socket);
             socket->write(QByteArray(s_sent, '#'));
         });
         StreamProxy proxy;
-        const QUrl url =
-            proxy.relay(server.url(), QStringLiteral("user"), QStringLiteral("secret"), 0);
+        const QUrl url = resourceOf(proxy.relay(server.url(QStringLiteral("/list.m3u8")),
+                                                QStringLiteral("user"),
+                                                QStringLiteral("secret"),
+                                                0));
+        QCOMPARE(url.host(), QStringLiteral("127.0.0.1"));
 
         // Connects and asks, then reads no more than a small buffer holds.
         QTcpSocket player;

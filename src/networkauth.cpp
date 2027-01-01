@@ -12,7 +12,7 @@
 namespace
 {
 QMutex s_mutex;
-ServerConfig s_active;
+QList<NetworkAuth::OriginCredentials> s_credentials;
 
 constexpr const char *s_attempts = "tvhAuthAttempts";
 constexpr const char *s_user = "tvhUser";
@@ -30,17 +30,17 @@ bool NetworkAuth::sameOrigin(const QUrl &one, const QUrl &other)
     return one.scheme() == other.scheme() && one.host() == other.host() && port(one) == port(other);
 }
 
-void NetworkAuth::setActiveServer(const ServerConfig &config)
+void NetworkAuth::setCredentials(const QList<OriginCredentials> &credentials)
 {
     QMutexLocker const lock(&s_mutex);
-    s_active = config;
+    s_credentials = credentials;
 }
 
-ServerConfig NetworkAuth::activeServer()
+QList<NetworkAuth::OriginCredentials> NetworkAuth::credentials()
 {
     QMutexLocker const lock(&s_mutex);
 
-    return s_active;
+    return s_credentials;
 }
 
 void NetworkAuth::setReplyCredentials(QNetworkReply *reply,
@@ -67,21 +67,23 @@ void NetworkAuth::install(const QNetworkAccessManager *networkManager)
 
                          QString user;
                          QString password;
-                         QUrl origin;
                          if (reply->property(s_user).isValid()) {
+                             // Redirects must not carry credentials to another HTTP origin.
+                             if (!sameOrigin(reply->url(), reply->property(s_origin).toUrl())) {
+                                 return;
+                             }
+
                              user = reply->property(s_user).toString();
                              password = reply->property(s_password).toString();
-                             origin = reply->property(s_origin).toUrl();
                          } else {
-                             const ServerConfig active = activeServer();
-                             user = active.username;
-                             password = active.password;
-                             origin = active.baseUrl();
-                         }
-
-                         // Redirects must not carry credentials to another HTTP origin.
-                         if (!sameOrigin(reply->url(), origin)) {
-                             return;
+                             // Never leak credentials to an origin other than their source's.
+                             for (const OriginCredentials &entry : credentials()) {
+                                 if (sameOrigin(reply->url(), entry.origin)) {
+                                     user = entry.username;
+                                     password = entry.password;
+                                     break;
+                                 }
+                             }
                          }
 
                          if (user.isEmpty()) {
